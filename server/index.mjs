@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { ASSETS_DIR, findLocalAsset, loadConfig, loadMeta, loadStudioEnrichment, loadT3ThreadsByRoot, saveConfig, saveMeta } from './config.mjs';
 import {
   ensureStandardLabels,
+  escHtml,
   ghFetch,
   htmlToMarkdown,
   listAccessibleRepos,
@@ -54,6 +55,10 @@ const MIME = {
 
 const FILES_DIR = path.join(ASSETS_DIR, 'files');
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const ACTIVE_FILE_EXTS = new Set(['.html', '.htm', '.xhtml', '.svg', '.svgz', '.xml', '.js', '.mjs', '.cjs']);
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const ALLOWED_LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', ...BIND_HOSTS]);
+const HAS_WILDCARD_BIND = BIND_HOSTS.some(h => h === '0.0.0.0' || h === '::');
 
 function fileTypeFromName(name) {
   const e = path
@@ -228,9 +233,9 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
         return (pr.title || '').includes(ref) || (pr.body || '').includes(ref);
       });
       const prLinksHtml = relatedPrs
-        .map(pr => `<p>Linked PR: <a href="${pr.html_url}" target="_blank" rel="noopener noreferrer">#${pr.number} ${pr.title}</a></p>`)
+        .map(pr => `<p>Linked PR: <a href="${escHtml(pr.html_url)}" target="_blank" rel="noopener noreferrer">#${pr.number} ${escHtml(pr.title)}</a></p>`)
         .join('');
-      const ghLinkHtml = `<p><a href="${issue.html_url}" target="_blank" rel="noopener noreferrer">GitHub ${slug}#${issue.number}</a></p>`;
+      const ghLinkHtml = `<p><a href="${escHtml(issue.html_url)}" target="_blank" rel="noopener noreferrer">GitHub ${escHtml(slug)}#${issue.number}</a></p>`;
 
       tasks.push({
         id: tid,
@@ -456,9 +461,55 @@ async function resolveAssigneeLogins(body) {
   return [];
 }
 
+function forbidden(message) {
+  const err = new Error(message);
+  err.status = 403;
+  return err;
+}
+
+function parseOriginUrl(raw, label) {
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw forbidden(`Invalid ${label} header`);
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+    throw forbidden(`Invalid ${label} header`);
+  }
+  return u;
+}
+
+function verifyWriteOrigin(req) {
+  const hostHeader = req.headers.host;
+  if (!hostHeader) throw forbidden('Missing Host header');
+  let parsedHost;
+  try {
+    parsedHost = new URL(`http://${hostHeader}`);
+  } catch {
+    throw forbidden('Invalid Host header');
+  }
+  if (!HAS_WILDCARD_BIND && !ALLOWED_LOCAL_HOSTS.has(parsedHost.hostname.toLowerCase())) {
+    throw forbidden('Disallowed Host header');
+  }
+  const secFetchSite = req.headers['sec-fetch-site'];
+  if (secFetchSite && secFetchSite !== 'same-origin') {
+    throw forbidden('Cross-site request blocked');
+  }
+  const sourceHeader = req.headers.origin !== undefined ? ['Origin', req.headers.origin] : req.headers.referer ? ['Referer', req.headers.referer] : null;
+  if (sourceHeader) {
+    const [label, raw] = sourceHeader;
+    if (parseOriginUrl(raw, label).host.toLowerCase() !== parsedHost.host.toLowerCase()) {
+      throw forbidden('Cross-origin write blocked');
+    }
+  }
+}
+
 async function handleApi(req, res, url) {
   const p = url.pathname;
   const m = req.method;
+
+  if (WRITE_METHODS.has(m)) verifyWriteOrigin(req);
 
   if (m === 'GET' && p === '/api/health') {
     return sendJson(res, 200, { ok: true, cachedAt: cache.at || null });
@@ -515,12 +566,17 @@ async function handleApi(req, res, url) {
     if (m === 'GET') {
       if (!fs.existsSync(filePath)) return sendJson(res, 404, { error: 'File missing on disk' });
       const ext = path.extname(rec.name || '').toLowerCase();
-      const disp = url.searchParams.get('download') === '1' ? 'attachment' : 'inline';
+      const isActive = ACTIVE_FILE_EXTS.has(ext);
+      const isSvg = ext === '.svg';
+      const disp = isActive || url.searchParams.get('download') === '1' ? 'attachment' : 'inline';
+      const contentType = isSvg ? 'image/svg+xml' : isActive ? 'application/octet-stream' : MIME[ext] || 'application/octet-stream';
       const safeHeaderName = String(rec.name || 'file').replace(/["\r\n]/g, '_');
       res.writeHead(200, {
-        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Content-Type': contentType,
         'Content-Disposition': `${disp}; filename="${safeHeaderName}"`,
         'Cache-Control': 'private, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+        ...(isActive ? { 'Content-Security-Policy': "sandbox; default-src 'none'" } : {}),
       });
       fs.createReadStream(filePath).pipe(res);
       return;
