@@ -18,6 +18,9 @@ export const LOGO = (h = 22) =>
 export const MARK = (px = 22) =>
   `<svg width="${px}" height="${px}" viewBox="0 0 332 332" aria-hidden="true"><rect width="332" height="332" fill="#000"/><path d="${LOGO_D}" fill="#fff"/></svg>`;
 export function wsLogo(w, px = 22) {
+  if (w && w.logoUrl) {
+    return `<span class="ws-logo brand" style="width:${px}px;height:${px}px;background:transparent"><img src="${esc(w.logoUrl)}" alt="" width="${px}" height="${px}"></span>`;
+  }
   return w && w.brand
     ? `<span class="ws-logo brand" style="width:${px}px;height:${px}px">${MARK(px)}</span>`
     : `<span class="ws-logo" style="--c:${w.c};width:${px}px;height:${px}px;font-size:${Math.max(9, Math.round(px * 0.46))}px">${esc(w.name[0])}</span>`;

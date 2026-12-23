@@ -57,10 +57,12 @@
   overflow: hidden;
   border-radius: 28%;
 }
-.ws-logo.brand svg {
+.ws-logo.brand svg,
+.ws-logo.brand img {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: cover;
 }
 .brand .logo,
 .auth-card .logo {
