@@ -1,12 +1,10 @@
-# Gr8r Studio
+# Workspace
 
-A calm, structured project management workspace: home dashboard, inbox, my tasks, projects with
-board / list / table / calendar / timeline / files views, members, teams, activity and settings.
+A calm, structured project management workspace with optional two-way GitHub Issues synchronization. Includes home dashboard, inbox, my tasks, projects with board / list / table / calendar / timeline / files views, members, teams, activity, and settings.
 
-Built with plain JavaScript ES modules and CSS, bundled by [Vite](https://vite.dev). There is no
-UI framework and no runtime dependency.
+Forked from [Gr8r Studio](https://github.com/gr8rstudio/gr8r-studio) under the MIT License.
 
-![Gr8r Studio home dashboard](docs/preview.png)
+![Workspace home dashboard](docs/preview.png)
 
 ## Getting started
 
@@ -14,72 +12,60 @@ Requires Node.js 18 or newer (`.nvmrc` pins 22).
 
 ```bash
 npm install
-npm run dev       # http://localhost:5173 with hot reload
+npm run dev       # http://localhost:5173 with hot reload (proxies /api to :4173)
 npm run build     # production build in dist/
-npm run preview   # serve the production build locally
+npm start         # serve dist/ and /api/* GitHub sync backend on 127.0.0.1:4173
+npm run preview   # serve the static production build only
 npm run lint      # ESLint
 npm run format    # Prettier
 ```
+
+## GitHub sync server
+
+`server/` provides a zero-dependency Node HTTP server (`node server/index.mjs`) that serves `dist/` and exposes `/api/*` routes for two-way GitHub Issues sync:
+
+- **Authentication:** Uses `GITHUB_TOKEN` or the local `gh auth token` CLI session.
+- **Runtime configuration:** Stored outside git in `WORKSPACE_HOME` (defaults to `~/.workspace-sync`) with `config.json`, `meta.json` (UI-only fields like start dates, estimates, and order), and optional `assets/` (`logo.*`, `avatar.*`).
+- **Environment variables:**
+  - `PORT` (default `4173`)
+  - `BIND_HOSTS` (comma-separated bind hosts, default `127.0.0.1`)
+  - `WORKSPACE_HOME` (config and metadata directory, default `~/.workspace-sync`)
+  - `T3_DB_PATH` / `STUDIO_PROJECTS_PATH` (optional local integration paths)
+- **Label mapping:** Board columns map to `status:backlog`, `status:todo`, `status:in-progress`, `status:review`, and GitHub issue closed state (`Done`). Priorities map to `priority:*` labels, and subtasks map to `- [ ]` Markdown checklists in issue bodies.
+
+Without the backend running, the frontend runs standalone using browser `localStorage`.
 
 ## Project structure
 
 ```
 index.html              HTML entry; loads src/main.js
-public/favicon.svg      brand mark
-vite.config.js          Vite config, including the Lucide icon-subset plugin
+public/favicon.svg      default workspace icon
+vite.config.js          Vite config, including the Lucide icon-subset plugin and /api proxy
 eslint.config.js        lint rules (ESLint flat config); formatting by Prettier (.prettierrc.json)
 .github/workflows/      CI: lint, format check, build
 docs/preview.png        README screenshot
+server/
+  index.mjs             HTTP server for static dist/ and /api/* GitHub sync endpoints
+  github.mjs            GitHub REST API client and Markdown checklist converters
+  config.mjs            runtime config, local metadata, and optional local asset helpers
 src/
   main.js               entry: imports styles and modules, then boots the app
-  styles/
-    index.css           imports every stylesheet in cascade order
-    tokens.css          colours, spacing, type, radius, the shared --gutter
-    base.css  components.css  shell.css  panels.css  overlays.css  states.css  motion.css  responsive.css
-    views/              list, board, table, calendar, timeline, projects & files
-    pages/              settings, auth & onboarding
-  core/                 utilities, constants, icons, store (state + lookups), theme
-  data/seed.js          demo workspace data
-  ui/                   shared render helpers, toasts, the select dropdown
+  styles/               tokens, base, components, shell, panels, overlays, views, pages
+  core/                 utilities, constants, icons, store, API client, theme
+  data/seed.js          generic empty starter data for standalone mode
+  ui/                   shared render helpers, toasts, select dropdown
   shell/                render loop and router, sidebar/topbar layout, skeletons, view engine
   components/           task list renderer
   pages/                one module per route
   views/                project views: board, table, calendar, timeline, files, overview
   overlays/             task drawer, modals, popovers, context menu, command palette
-  features/             teams, subtasks, archive (rendering)
-  actions/              user actions, event wiring, keyboard shortcuts, drag and drop
+  features/             teams, subtasks, archive
+  actions/              user actions, GitHub sync handlers, event wiring, keyboard, drag and drop
 ```
-
-### Layers
-
-Dependencies point downward:
-
-1. `core/` and `data/` depend on nothing else in the app.
-2. `ui/`, `shell/`, `components/`, `pages/`, `views/`, `overlays/` and `features/` render HTML from state.
-3. `actions/` change state and re-render. Each action module registers its handlers on the
-   shared action table (`A`) when it loads, so `main.js` imports them after `actions/actions.js`.
-
-## Conventions
-
-- **Rendering:** each page or view is a function that returns an HTML string from the store
-  (`S`). `render()` rebuilds the shell and keeps focus and scroll positions.
-- **Interactions:** elements declare `data-a="actionName"`. `actions/events.js` delegates the
-  click to `A.actionName`. Inputs use `data-in`, blur handlers use `data-blur`.
-- **Layout:** every page edge uses `var(--gutter)`, so the breadcrumb, page header, toolbar,
-  list, table and board start on the same line.
-- **Dropdowns:** write a normal `<select class="select">`. `ui/select.js` renders it as the
-  design-system menu and keeps the native element as the source of truth.
-- **Icons:** call `ic('name')` with any [Lucide](https://lucide.dev) icon name. The
-  `virtual:icons` plugin bundles only the icons the source uses.
 
 ## Continuous integration
 
-Every push and pull request runs lint, the format check and a production build
-(`.github/workflows/ci.yml`).
-
-## Deploy
-
-`vercel.json` builds with Vite and serves `dist/`.
+Every push and pull request runs lint, the format check, and a production build (`.github/workflows/ci.yml`).
 
 ## License
 
