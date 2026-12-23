@@ -56,7 +56,10 @@ const FILES_DIR = path.join(ASSETS_DIR, 'files');
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 function fileTypeFromName(name) {
-  const e = path.extname(String(name || '')).slice(1).toLowerCase();
+  const e = path
+    .extname(String(name || ''))
+    .slice(1)
+    .toLowerCase();
   if (e === 'pdf') return 'pdf';
   if (e === 'fig') return 'fig';
   if (['zip', 'tar', 'gz'].includes(e)) return 'zip';
@@ -438,6 +441,21 @@ function serveStatic(reqPath, res) {
   fs.createReadStream(filePath).pipe(res);
 }
 
+async function resolveAssigneeLogins(body) {
+  if (typeof body.assigneeLogin === 'string' && body.assigneeLogin.trim()) {
+    return [body.assigneeLogin.trim()];
+  }
+  if (body.assignee === 'm1') {
+    const user = await ghFetch('/user').catch(() => null);
+    return user?.login ? [user.login] : [];
+  }
+  if (typeof body.assignee === 'string' && body.assignee.startsWith('gh:')) {
+    const login = body.assignee.slice(3).trim();
+    return login ? [login] : [];
+  }
+  return [];
+}
+
 async function handleApi(req, res, url) {
   const p = url.pathname;
   const m = req.method;
@@ -459,7 +477,10 @@ async function handleApi(req, res, url) {
     const task = req.headers['x-task-id'] ? decodeURIComponent(String(req.headers['x-task-id'])) : null;
     const buf = await readRawBody(req);
     const id = `f_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-    const ext = path.extname(baseName).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 12);
+    const ext = path
+      .extname(baseName)
+      .replace(/[^a-zA-Z0-9.]/g, '')
+      .slice(0, 12);
     const storedName = `${id}${ext}`;
     fs.mkdirSync(FILES_DIR, { recursive: true, mode: 0o700 });
     const dest = path.join(FILES_DIR, storedName);
@@ -613,23 +634,22 @@ async function handleApi(req, res, url) {
     }
   }
 
-async function resolveAssigneeLogins(body) {
-  if (typeof body.assigneeLogin === 'string' && body.assigneeLogin.trim()) {
-    return [body.assigneeLogin.trim()];
-  }
-  if (body.assignee === 'm1') {
-    const user = await ghFetch('/user').catch(() => null);
-    return user?.login ? [user.login] : [];
-  }
-  if (typeof body.assignee === 'string' && body.assignee.startsWith('gh:')) {
-    const login = body.assignee.slice(3).trim();
-    return login ? [login] : [];
-  }
-  return [];
-}
-
   if (m === 'POST' && p === '/api/issues') {
-    const { owner, repo, title, desc, status = 'todo', priority = 'none', labels = [], subtasks = [], start, due, estimate, assignee, assigneeLogin } = await readBody(req);
+    const {
+      owner,
+      repo,
+      title,
+      desc,
+      status = 'todo',
+      priority = 'none',
+      labels = [],
+      subtasks = [],
+      start,
+      due,
+      estimate,
+      assignee,
+      assigneeLogin,
+    } = await readBody(req);
     if (!owner || !repo || !title?.trim()) return sendJson(res, 400, { error: 'owner, repo, and title are required' });
 
     const issueLabels = [...labels.filter(l => !/^(status|priority):/i.test(l))];

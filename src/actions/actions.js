@@ -461,7 +461,11 @@ A.copyLink = el => {
   render();
   const d = el.dataset;
   if (d.fid) {
-    const f = D().files.find(x => x.id === d.fid) || allTasks().flatMap(t => t.attachments || []).find(x => x.id === d.fid);
+    const f =
+      D().files.find(x => x.id === d.fid) ||
+      allTasks()
+        .flatMap(t => t.attachments || [])
+        .find(x => x.id === d.fid);
     if (f?.url) return copy(`${location.origin}${f.url}`);
   }
   const path =
