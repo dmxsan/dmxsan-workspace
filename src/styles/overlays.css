@@ -192,6 +192,18 @@
 .dsec {
   margin-top: 26px;
 }
+.drawer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.drawer-links a {
+  text-decoration: underline;
+}
 .dsec-h {
   display: flex;
   align-items: center;

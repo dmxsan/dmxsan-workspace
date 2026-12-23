@@ -1,8 +1,9 @@
 /* =====================================================================
    SETTINGS · AUTH · ONBOARDING · DESIGN SYSTEM · SYSTEM STATES
    ===================================================================== */
-import { dOff, esc, fmtDate } from '../core/utils.js';
+import { ago, dOff, esc, fmtDate } from '../core/utils.js';
 import { ic, wsLogo } from '../core/icons.js';
+import { DEFAULT_TIME_ZONE } from '../core/constants.js';
 import { D, S, me } from '../core/store.js';
 import { av, pIcon } from '../ui/helpers.js';
 import { permsTable, teamsGrid } from './members.js';
@@ -25,6 +26,7 @@ export const SET_NAV = [
       ['members', 'Members', 'users'],
       ['teams', 'Teams', 'users-round'],
       ['projects', 'Projects', 'folder-kanban'],
+      ['github', 'GitHub Sync', 'git-branch'],
       ['permissions', 'Permissions', 'shield'],
     ],
   ],
@@ -45,22 +47,6 @@ export const SET_NAV = [
       ['shortcuts', 'Keyboard shortcuts', 'keyboard'],
     ],
   ],
-  [
-    'Security',
-    [
-      ['password', 'Password', 'key-round'],
-      ['sessions', 'Sessions', 'monitor-smartphone'],
-      ['2fa', 'Two-factor authentication', 'shield-check'],
-    ],
-  ],
-  [
-    'Billing',
-    [
-      ['plan', 'Plan', 'gem'],
-      ['payment', 'Payment', 'credit-card'],
-      ['invoices', 'Invoices', 'receipt'],
-    ],
-  ],
 ];
 export function srow(t, d, ctl) {
   return `<div class="srow"><div><div class="t">${t}</div>${d ? `<div class="d">${d}</div>` : ''}</div><div class="row">${ctl}</div></div>`;
@@ -75,11 +61,11 @@ export const sel = (k, opts, v) =>
     })
     .join('')}</select>`;
 export function pageSettings() {
-  const sec = S.ui.params.sec || S.ui.settings || 'appearance';
-  const title = SET_NAV.flatMap(g => g[1]).find(x => x[0] === sec) || ['appearance', 'Appearance'];
+  const requested = S.ui.params.sec || S.ui.settings;
+  const [sec, title] = SET_NAV.flatMap(g => g[1]).find(x => x[0] === requested) || ['appearance', 'Appearance'];
   return `<div class="set">
     <nav class="set-nav" aria-label="Settings">${SET_NAV.map(([g, items]) => `<div class="gh">${g}</div>${items.map(([k, n, i]) => `<button class="sitem ${sec === k ? 'on' : ''}" data-a="go" data-r="settings" data-sec="${k}">${ic(i, 15)}<span>${n}</span></button>`).join('')}`).join('')}</nav>
-    <div class="set-body" data-keep="set:${sec}"><div class="set-in">${settingsBody(sec, title[1])}</div></div>
+    <div class="set-body" data-keep="set:${sec}"><div class="set-in">${settingsBody(sec, title)}</div></div>
   </div>`;
 }
 export function settingsBody(sec, title) {
@@ -88,6 +74,45 @@ export function settingsBody(sec, title) {
   const np = d.notifPrefs;
   const H = lead => `<h1>${title}</h1><p class="lead">${lead}</p>`;
   switch (sec) {
+    case 'github': {
+      const sy = S.ui.sync;
+      const cfg = sy.config || {};
+      const repos = sy.repos || [];
+      return (
+        H('Connect tracked GitHub repositories and T3 Code.') +
+        `<div class="sblock" style="margin-top:0"><div class="row" style="gap:10px;flex-wrap:wrap">
+          <button class="btn btn-primary btn-sm" data-a="syncWorkspace" ${sy.loading ? 'disabled' : ''}>${ic('refresh-cw', 13)}${sy.loading ? 'Syncing…' : 'Sync now'}</button>
+          <button class="btn btn-secondary btn-sm" data-a="loadGitHubRepos" ${sy.reposLoading ? 'disabled' : ''}>${ic('folder-git-2', 13)}${sy.reposLoading ? 'Loading repos…' : 'Browse my GitHub repos'}</button>
+          <span class="faint" style="font-size:12.5px">${sy.syncedAt ? `Last synced ${ago(sy.syncedAt)}${sy.fromCache ? ' (cached)' : ''}` : 'Not connected to backend'}</span>
+        </div></div>
+        <div class="sblock"><h2>Workspace &amp; T3 Code</h2><div class="col" style="gap:12px;max-width:460px">
+          <div class="field"><label class="label" for="sync-ws-name">Workspace name</label><input class="input" id="sync-ws-name" value="${esc(cfg.name || d.ws.name)}"></div>
+          <div class="field"><label class="label" for="sync-t3-url">T3 Code URL</label><input class="input" id="sync-t3-url" value="${esc(cfg.t3BaseUrl || d.ws.t3BaseUrl || '')}" placeholder="https://..."></div>
+          <div class="field"><label class="label" for="sync-ttl">Cache TTL (seconds)</label><input class="input" id="sync-ttl" type="number" min="30" max="900" value="${sy.cacheTtlSeconds || 120}"></div>
+          <div><button class="btn btn-secondary btn-sm" data-a="saveSyncConfig">Save sync settings</button></div>
+        </div></div>
+        <div class="sblock"><h2>Tracked repositories (${(sy.trackedRepos || []).length})</h2>
+          <div class="panel" style="overflow:hidden">${
+            (sy.trackedRepos || [])
+              .map(
+                r =>
+                  `<div class="mini" style="min-height:46px;gap:10px">${ic('git-branch', 14)}<div class="grow"><b style="font-weight:500">${esc(r.owner)}/${esc(r.repo)}</b> <span class="mono faint" style="font-size:11.5px">${esc(r.key)}</span></div><button class="btn btn-ghost btn-sm" data-a="setupRepoLabels" data-owner="${esc(r.owner)}" data-repo="${esc(r.repo)}">Setup labels</button><button class="btn btn-secondary btn-sm" data-a="toggleTrackRepo" data-owner="${esc(r.owner)}" data-repo="${esc(r.repo)}" data-tracked="1">Untrack</button></div>`,
+              )
+              .join('') || '<div class="faint" style="padding:14px">No repositories tracked yet.</div>'
+          }</div>
+        </div>
+        ${
+          repos.length
+            ? `<div class="sblock"><h2>Your GitHub repositories</h2><div class="panel" style="overflow:hidden">${repos
+                .map(
+                  r =>
+                    `<div class="mini" style="min-height:46px;gap:10px">${ic(r.private ? 'lock' : 'globe', 14)}<div class="grow" style="min-width:0"><b style="font-weight:500">${esc(r.fullName)}</b><div class="trunc faint" style="font-size:12px">${esc(r.description || '')}</div></div><button class="btn ${r.tracked ? 'btn-secondary' : 'btn-primary'} btn-sm" data-a="toggleTrackRepo" data-owner="${esc(r.owner)}" data-repo="${esc(r.repo)}" data-tracked="${r.tracked ? '1' : '0'}" data-desc="${esc(r.description || '')}">${r.tracked ? 'Tracked' : 'Track'}</button></div>`,
+                )
+                .join('')}</div></div>`
+            : ''
+        }`
+      );
+    }
     case 'workspace':
       return (
         H('Your workspace name, address, and identity.') +
@@ -165,8 +190,19 @@ export function settingsBody(sec, title) {
         H('How dates and times appear across the workspace.') +
         srow(
           'Time zone',
-          'Used for due dates and reminders.',
-          sel('tz', ['(GMT-08:00) Pacific Time', '(GMT-05:00) Eastern Time', '(GMT+00:00) London', '(GMT+01:00) Berlin', '(GMT+08:00) Singapore'], P.tz),
+          'Your saved time zone. Task dates use your device clock.',
+          sel(
+            'tz',
+            [
+              [DEFAULT_TIME_ZONE, '(GMT+07:00) Asia/Jakarta'],
+              '(GMT-08:00) Pacific Time',
+              '(GMT-05:00) Eastern Time',
+              '(GMT+00:00) London',
+              '(GMT+01:00) Berlin',
+              '(GMT+08:00) Singapore',
+            ],
+            P.tz,
+          ),
         ) +
         srow(
           'Date format',

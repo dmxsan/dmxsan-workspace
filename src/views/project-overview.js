@@ -24,6 +24,40 @@ export function projOverview(p) {
     <div class="grid2">
       <div class="stack">
         <section class="panel"><div class="panel-h"><h2>About</h2><div class="acts"><button class="btn btn-sm btn-ghost" data-a="editProject" data-id="${p.id}">${ic('pencil', 13)}Edit</button></div></div><div class="panel-b" style="font-size:14px;line-height:1.6;color:var(--text)">${esc(p.desc)}</div></section>
+        ${
+          p.github
+            ? `<section class="panel"><div class="panel-h"><h2>GitHub &amp; T3 Code</h2><div class="acts"><button class="btn btn-sm btn-secondary" data-a="copyT3Prompt" data-pid="${p.id}">${ic('terminal', 13)}Open in T3 Code</button></div></div><div class="panel-b">
+          <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
+            <a class="pillbtn bordered" href="${esc(p.github.url)}" target="_blank" rel="noopener noreferrer">${ic('git-branch', 13)}${esc(p.github.fullName)}</a>
+            <span class="badge">${esc(p.github.defaultBranch)}</span>
+            ${p.private ? `<span class="badge">Private</span>` : ''}
+            ${p.studio?.liveUrl ? `<a class="pillbtn bordered" href="${esc(p.studio.liveUrl)}" target="_blank" rel="noopener noreferrer">${ic('external-link', 13)}Live site</a>` : ''}
+          </div>
+          ${p.studio?.repoPath ? `<div class="faint mono" style="font-size:11.5px;margin-bottom:10px">${esc(p.studio.repoPath)}</div>` : ''}
+          <div style="margin-bottom:10px"><div class="eyebrow" style="margin-bottom:6px">Open pull requests (${p.github.openPrCount || 0})</div>${
+            (p.github.openPrs || []).length
+              ? p.github.openPrs
+                  .map(
+                    pr =>
+                      `<div class="row" style="height:28px;font-size:13px"><a class="link trunc grow" href="${esc(pr.url)}" target="_blank" rel="noopener noreferrer">${ic('git-pull-request', 13)} #${pr.number} ${esc(pr.title)}</a>${pr.draft ? '<span class="badge">Draft</span>' : ''}</div>`,
+                  )
+                  .join('')
+              : '<span class="faint" style="font-size:12.5px">No open pull requests</span>'
+          }</div>
+          ${
+            p.studio?.t3Threads?.length
+              ? `<div><div class="eyebrow" style="margin-bottom:6px">Recent T3 Code threads</div>${p.studio.t3Threads
+                  .slice(0, 4)
+                  .map(
+                    th =>
+                      `<div class="row" style="height:26px;font-size:12.5px"><span class="trunc grow">${ic('message-square', 12)} ${esc(th.title)}</span></div>`,
+                  )
+                  .join('')}</div>`
+              : ''
+          }
+        </div></section>`
+            : ''
+        }
         <section class="panel"><div class="panel-h"><h2>Progress</h2><div class="acts"><span class="faint" style="font-size:12px">${ts.filter(t => t.status === 'done').length} of ${ts.length} tasks done</span></div></div>
           <div class="panel-b">
             <div class="row" style="align-items:baseline;gap:10px;margin-bottom:10px"><span style="font-size:30px;font-weight:600;letter-spacing:-.03em" class="num">${pr}%</span><span class="muted">${daysLeft >= 0 ? `${daysLeft} days until ${fmtDate(p.due)}` : `Ended ${fmtDate(p.due)}`}</span>${over.length ? `<span class="badge red">${ic('clock-alert', 11)}${over.length} overdue</span>` : ''}</div>

@@ -115,13 +115,15 @@ export function paletteItems() {
         { icon: 'clock-alert', name: 'Overdue tasks', run: () => A.goTasks({ dataset: { f: 'overdue' } }) },
         { icon: 'user', name: 'Tasks assigned to me', run: () => go('mytasks') },
         {
-          icon: 'signal-high',
-          name: 'High priority in Website Redesign',
-          run: () => {
-            go('project', { id: 'p1', tab: 'v:v1' });
-          },
+          icon: 'refresh-cw',
+          name: 'Sync with GitHub',
+          run: () => A.syncWorkspace(),
         },
-        { icon: 'paperclip', name: 'Files in Website Redesign', run: () => go('project', { id: 'p1', tab: 'files' }) },
+        {
+          icon: 'git-branch',
+          name: 'GitHub Sync settings',
+          run: () => go('settings', { sec: 'github' }),
+        },
       ],
     });
     return groups;

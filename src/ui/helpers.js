@@ -7,6 +7,9 @@ import { D, mem, pColor } from '../core/store.js';
 export function av(id, cls = '', tip = true) {
   const m = mem(id);
   if (!m) return `<span class="av empty ${cls}" ${tip ? 'data-tip="Unassigned"' : ''}>${ic('user', 11)}</span>`;
+  if (m.avatarUrl) {
+    return `<span class="av ${cls} has-img" ${tip ? `data-tip="${esc(m.name)}"` : ''} aria-label="${esc(m.name)}"><img src="${esc(m.avatarUrl)}" alt="${esc(m.name)}"></span>`;
+  }
   const ini = m.name
     .split(' ')
     .map(x => x[0])
@@ -43,7 +46,10 @@ export function prIcon(p, s = 14) {
 }
 export const stPill = st => `${stIcon(st)}<span>${ST[st].name}</span>`;
 export const prPill = p => `${prIcon(p)}<span>${PR[p || 'none'].name}</span>`;
-export const lbl = id => (LB[id] ? `<span class="lbl" style="--c:${LB[id].c}"><i></i>${LB[id].name}</span>` : '');
+export const lbl = id => {
+  const info = LB[id] || { name: id, c: 'var(--gray)' };
+  return `<span class="lbl" style="--c:${info.c}"><i></i>${esc(info.name)}</span>`;
+};
 export const pIcon = (p, cls = '', s = 15) => `<span class="picon ${cls}" style="--c:${pColor(p)}">${ic(p.icon, s)}</span>`;
 export const pStatus = s => `<span class="pstatus" style="--c:${PSTAT[s].c}"><i></i>${PSTAT[s].name}</span>`;
 export function dueHtml(t, withIcon = true) {
