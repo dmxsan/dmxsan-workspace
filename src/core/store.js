@@ -1,7 +1,7 @@
 /* ---------- store ---------- */
-import { TODAY, diffD, iso, parse, uid } from './utils.js';
-import { PCOLORS, TEAMS_SEED } from './constants.js';
-import { seed } from '../data/seed.js';
+import { TODAY, diffD, parse, iso, uid } from './utils.js';
+import { DEFAULT_TIME_ZONE, PCOLORS, TEAMS_SEED } from './constants.js';
+import { OWNER_NAME, OWNER_TITLE, seed } from '../data/seed.js';
 
 export const STORE_KEY = 'gr8r.v2';
 export const DEFAULT_PREFS = {
@@ -12,13 +12,14 @@ export const DEFAULT_PREFS = {
   weekStart: 1,
   dateFmt: 'MMM d',
   lang: 'English (US)',
-  tz: '(GMT-07:00) Pacific Time',
+  tz: DEFAULT_TIME_ZONE,
   motion: 'system',
   home: 'home',
   openTasks: 'drawer',
-  name: 'Tanjim Islam',
-  title: 'Head of Product',
+  name: OWNER_NAME,
+  title: OWNER_TITLE,
 };
+
 export function load() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
@@ -34,7 +35,11 @@ export function load() {
 export const saved = load();
 export const S = {
   data: saved?.data || seed(),
-  prefs: Object.assign({}, DEFAULT_PREFS, saved?.prefs || {}),
+  prefs: {
+    ...DEFAULT_PREFS,
+    ...saved?.prefs,
+    tz: saved?.prefs?.tz === '(GMT-07:00) Pacific Time' ? DEFAULT_TIME_ZONE : (saved?.prefs?.tz ?? DEFAULT_TIME_ZONE),
+  },
   views: saved?.views || {},
   ui: {
     fx: {},
@@ -47,7 +52,7 @@ export const S = {
     history: [],
     collapsed: !!saved?.collapsed,
     mnav: false,
-    expanded: { p1: true },
+    expanded: {},
     drawer: null,
     drawerFull: false,
     drawerTab: 'comments',
@@ -56,6 +61,7 @@ export const S = {
     palette: null,
     loading: false,
     offline: false,
+    sync: { enabled: false, loading: false, syncedAt: null, fromCache: false, error: null, repos: null, reposLoading: false, loadedComments: {} },
     sel: new Set(),
     composer: null,
     editCell: null,
@@ -106,7 +112,7 @@ export const visibleProjects = () =>
     .projOrder.map(proj)
     .filter(Boolean)
     .filter(p => !p.archived);
-export const canSee = p => !p.private || p.members.includes(D().me);
+export const canSee = p => !p || !p.private || !p.members?.length || p.members.includes(D().me);
 export const tasksOf = pid => D().tasks.filter(t => t.project === pid && !t.archived);
 export const allTasks = () => D().tasks.filter(t => !t.archived && canSee(proj(t.project)));
 export const isOver = t => t.due && t.status !== 'done' && diffD(parse(t.due), TODAY) < 0;
