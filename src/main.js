@@ -54,8 +54,10 @@ import './features/archive.js';
 import './actions/teams.js';
 import './actions/subtasks.js';
 import './actions/archive.js';
+import './actions/sync.js';
 import { S, D } from './core/store.js';
 import { A } from './actions/actions.js';
+import { bootstrapSync } from './actions/sync.js';
 import { ROUTE_NAMES, render, go } from './shell/render.js';
 
 (function init() {
@@ -73,6 +75,7 @@ import { ROUTE_NAMES, render, go } from './shell/render.js';
   else if (h && ROUTE_NAMES[h]) S.ui.route = h;
   else S.ui.route = S.prefs.home || 'home';
   render();
+  bootstrapSync();
 })();
 
 // Dev-only handle for debugging and screenshot tooling; stripped from production builds.

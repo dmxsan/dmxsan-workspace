@@ -18,7 +18,8 @@ export const A = {},
   IN = {},
   KEY = {},
   DBL = {},
-  BLUR = {};
+  BLUR = {},
+  SYNC = {};
 
 /* ---------- task mutations ---------- */
 export function nextKey(p) {
@@ -57,16 +58,19 @@ export function createTask(f) {
   D().tasks.push(t);
   fxSet({ added: t.id });
   logAct('created', t);
+  if (!f._skipSync) SYNC.createTask?.(t);
   return t;
 }
 export const RECUR_DAYS = { Daily: 1, Weekly: 7, 'Every 2 weeks': 14, Monthly: 30 };
 export function applyPatch(t, patch) {
   const msgs = [];
+  const changed = {};
   for (const k of Object.keys(patch)) {
     const old = t[k],
       nv = patch[k];
     if (JSON.stringify(old) === JSON.stringify(nv)) continue;
     t[k] = nv;
+    changed[k] = nv;
     if (k === 'status') {
       if (nv === 'done') {
         t.completedAt = Date.now();
@@ -105,6 +109,7 @@ export function applyPatch(t, patch) {
     else if (k === 'deps') logAct('updated dependencies of', t);
     t.updated = Date.now();
   }
+  if (Object.keys(changed).length) SYNC.patchTask?.(t, changed);
   return msgs;
 }
 export function updateTask(id, patch) {
@@ -307,6 +312,7 @@ A.popPick = el => {
     });
     S.ui.pop = null;
     render();
+    SYNC.projectMeta?.(pr, { status: v });
     toast(`${pr.name} marked ${PSTAT[v].name}`);
     return;
   }
@@ -391,6 +397,7 @@ A.openTask = el => {
   render();
   const dr = $('.drawer');
   if (dr && !dr.contains(document.activeElement)) dr.focus({ preventScroll: true });
+  SYNC.openTask?.(task(id));
 };
 A.closeDrawer = () => {
   S.ui.drawer = null;
@@ -490,6 +497,7 @@ A.archiveTask = el => {
     t.archivedAt = Date.now();
     logAct('archived', t);
   });
+  SYNC.patchTask?.(t, { archived: true });
   toast(`Archived “${t.title}”`, { action: 'Undo', onAction: () => restore(snap) });
 };
 export function deleteTasks(ids) {
@@ -552,7 +560,7 @@ A.newTask = el => {
   S.ui.form = {
     title: '',
     desc: '',
-    project: canSee(proj(pid)) ? pid : 'p1',
+    project: canSee(proj(pid)) ? pid : visibleProjects().find(canSee)?.id || '',
     status: 'todo',
     assignee: d.assignee || D().me,
     priority: 'medium',
@@ -687,7 +695,7 @@ A.commitComposer = () => {
     return;
   }
   const f = { title: v, ...c.gb };
-  f.project = f.project || projectFromKey(c.ctx) || curProjectId() || 'p1';
+  f.project = f.project || projectFromKey(c.ctx) || curProjectId() || visibleProjects().find(canSee)?.id || '';
   if (c.ctx === 'mytasks') f.assignee = D().me;
   mutate(() => createTask(f));
   setTimeout(() => $('#composer-in')?.focus(), 0);
@@ -742,23 +750,31 @@ BLUR.commitDrawerTitle = el => {
   const v = el.value.trim();
   if (t && v && v !== t.title) updateTask(t.id, { title: v });
 };
+BLUR.commitDrawerDesc = el => {
+  const t = task(el.dataset.rte);
+  if (t) SYNC.desc?.(t);
+};
 KEY.blur = el => el.blur();
 
 /* subtasks */
 A.toggleSub = el => {
   const t = task(el.dataset.id);
-  const s = t.subtasks.find(x => x.id === el.dataset.sid);
+  const idx = t.subtasks.findIndex(x => x.id === el.dataset.sid);
+  const s = t.subtasks[idx];
   if (!s.done) fxSet({ done: s.id });
   mutate(() => {
     s.done = !s.done;
     logAct(s.done ? 'completed subtask on' : 'reopened subtask on', t, `“${s.title}”`);
   });
+  SYNC.checklist?.(t, { type: 'toggle', index: idx, done: s.done });
 };
 A.rmSub = el => {
   const t = task(el.dataset.id);
+  const idx = t.subtasks.findIndex(x => x.id === el.dataset.sid);
   mutate(() => {
     t.subtasks = t.subtasks.filter(x => x.id !== el.dataset.sid);
   });
+  if (idx >= 0) SYNC.checklist?.(t, { type: 'remove', index: idx });
 };
 KEY.addSub = el => {
   const t = task(el.dataset.id);
@@ -770,6 +786,7 @@ KEY.addSub = el => {
     t.subtasks.push({ id: nid, title: v, done: false });
     logAct('added subtask to', t, `“${v}”`);
   });
+  SYNC.checklist?.(t, { type: 'add', title: v });
   setTimeout(() => $('#d-sub')?.focus(), 0);
 };
 A.expandRow = el => {
@@ -889,6 +906,7 @@ A.postComment = el => {
       S.ui.drawerTab = 'comments';
     })
   ) {
+    SYNC.comment?.(t, txt);
     if (S.ui.route === 'inbox') toast('Reply posted');
   }
 };
@@ -1317,6 +1335,7 @@ A.submitProject = () => {
         }),
       )
     ) {
+      SYNC.projectMeta?.(p, { name: f.name, color: f.color, icon: f.icon, team: f.team, due: f.due });
       S.ui.modals.pop();
       render();
       toast('Project updated');

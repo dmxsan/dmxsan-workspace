@@ -5,7 +5,7 @@ import { $, esc } from '../core/utils.js';
 import { S, logAct, save, task } from '../core/store.js';
 import { mutate, toast } from '../ui/toast.js';
 import { render } from '../shell/render.js';
-import { A, BLUR, IN, createTask } from './actions.js';
+import { A, BLUR, IN, SYNC, createTask } from './actions.js';
 
 export const subOf = (t, sid) => t && t.subtasks.find(s => s.id === sid);
 A.openSub = el => {
@@ -36,13 +36,16 @@ A.subNav = el => {
 };
 BLUR.commitSubTitle = el => {
   const t = task(el.dataset.id);
-  const s = subOf(t, el.dataset.sid);
+  const idx = t ? t.subtasks.findIndex(x => x.id === el.dataset.sid) : -1;
+  const s = idx >= 0 ? t.subtasks[idx] : null;
   const v = el.value.trim();
-  if (s && v && v !== s.title)
+  if (s && v && v !== s.title) {
     mutate(() => {
       s.title = v;
       t.updated = Date.now();
     });
+    SYNC.checklist?.(t, { type: 'rename', index: idx, title: v });
+  }
 };
 IN.subNote = el => {
   const t = task(el.dataset.id);
