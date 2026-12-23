@@ -235,7 +235,7 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
         project: pid,
         title: issue.title,
         status: statusFromIssue(issue),
-        assignee: ensureMember(issue.assignee) || meId,
+        assignee: ensureMember(issue.assignee),
         priority: priorityFromIssue(issue),
         due: tMeta.due ?? isoDateOnly(issue.milestone?.due_on) ?? null,
         start: tMeta.start ?? null,
@@ -613,8 +613,23 @@ async function handleApi(req, res, url) {
     }
   }
 
+async function resolveAssigneeLogins(body) {
+  if (typeof body.assigneeLogin === 'string' && body.assigneeLogin.trim()) {
+    return [body.assigneeLogin.trim()];
+  }
+  if (body.assignee === 'm1') {
+    const user = await ghFetch('/user').catch(() => null);
+    return user?.login ? [user.login] : [];
+  }
+  if (typeof body.assignee === 'string' && body.assignee.startsWith('gh:')) {
+    const login = body.assignee.slice(3).trim();
+    return login ? [login] : [];
+  }
+  return [];
+}
+
   if (m === 'POST' && p === '/api/issues') {
-    const { owner, repo, title, desc, status = 'todo', priority = 'none', labels = [], subtasks = [], start, due, estimate } = await readBody(req);
+    const { owner, repo, title, desc, status = 'todo', priority = 'none', labels = [], subtasks = [], start, due, estimate, assignee, assigneeLogin } = await readBody(req);
     if (!owner || !repo || !title?.trim()) return sendJson(res, 400, { error: 'owner, repo, and title are required' });
 
     const issueLabels = [...labels.filter(l => !/^(status|priority):/i.test(l))];
@@ -629,9 +644,10 @@ async function handleApi(req, res, url) {
       mdBody = mdBody ? `${mdBody}\n\n${checklist}` : checklist;
     }
 
+    const assignees = assignee || assigneeLogin ? await resolveAssigneeLogins({ assignee, assigneeLogin }) : [];
     const created = await ghFetch(`/repos/${owner}/${repo}/issues`, {
       method: 'POST',
-      body: { title: title.trim(), body: mdBody, labels: issueLabels },
+      body: { title: title.trim(), body: mdBody, labels: issueLabels, ...(assignees.length ? { assignees } : {}) },
     });
     if (status === 'done') {
       await ghFetch(`/repos/${owner}/${repo}/issues/${created.number}`, { method: 'PATCH', body: { state: 'closed' } });
@@ -656,6 +672,9 @@ async function handleApi(req, res, url) {
 
     if (body.status !== undefined) {
       patch.state = body.status === 'done' ? 'closed' : 'open';
+    }
+    if ('assignee' in body || 'assigneeLogin' in body) {
+      patch.assignees = await resolveAssigneeLogins(body);
     }
     if (body.status !== undefined || body.priority !== undefined || Array.isArray(body.labels)) {
       const curLabels = (current.labels || []).map(l => l.name);

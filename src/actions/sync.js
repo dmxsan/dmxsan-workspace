@@ -3,7 +3,7 @@
    ===================================================================== */
 import { $ } from '../core/utils.js';
 import { api } from '../core/api.js';
-import { D, S, proj, save, task } from '../core/store.js';
+import { D, S, mem, proj, save, task } from '../core/store.js';
 import { render } from '../shell/render.js';
 import { toast } from '../ui/toast.js';
 import { A, SYNC, copy } from './actions.js';
@@ -115,6 +115,8 @@ export async function syncTaskCreate(t) {
       start: t.start,
       due: t.due,
       estimate: t.estimate,
+      assignee: t.assignee || null,
+      assigneeLogin: t.assignee ? mem(t.assignee)?.login || null : null,
     });
     const oldId = t.id;
     const newId = `gh:${p.github.fullName}#${res.number}`;
@@ -141,8 +143,11 @@ export async function syncTaskCreate(t) {
 export async function syncTaskPatch(t, patch) {
   if (!S.ui.sync.enabled || !t?.github) return;
   const payload = {};
-  for (const k of ['title', 'status', 'priority', 'labels', 'start', 'due', 'estimate', 'fav', 'order', 'recur', 'archived']) {
+  for (const k of ['title', 'status', 'priority', 'labels', 'assignee', 'start', 'due', 'estimate', 'fav', 'order', 'recur', 'archived']) {
     if (k in patch) payload[k] = patch[k];
+  }
+  if ('assignee' in patch) {
+    payload.assigneeLogin = patch.assignee ? mem(patch.assignee)?.login || null : null;
   }
   if (!Object.keys(payload).length) return;
   try {
