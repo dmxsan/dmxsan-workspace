@@ -138,8 +138,15 @@ export function saveConfig(cfg) {
 
 export function loadMeta() {
   const m = readJsonSafe(META_PATH, null);
-  if (m && typeof m === 'object') return { tasks: m.tasks || {}, projects: m.projects || {}, archivedTasks: m.archivedTasks || {} };
-  return { tasks: {}, projects: {}, archivedTasks: {} };
+  if (m && typeof m === 'object') {
+    return {
+      tasks: m.tasks || {},
+      projects: m.projects || {},
+      archivedTasks: m.archivedTasks || {},
+      files: Array.isArray(m.files) ? m.files : [],
+    };
+  }
+  return { tasks: {}, projects: {}, archivedTasks: {}, files: [] };
 }
 
 export function saveMeta(meta) {

@@ -2,11 +2,12 @@
    WORKSPACE HTTP SERVER (static dist/ + /api/* GitHub sync)
    Zero external npm dependencies; binds strictly to configured hosts.
    ===================================================================== */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findLocalAsset, loadConfig, loadMeta, loadStudioEnrichment, loadT3ThreadsByRoot, saveConfig, saveMeta } from './config.mjs';
+import { ASSETS_DIR, findLocalAsset, loadConfig, loadMeta, loadStudioEnrichment, loadT3ThreadsByRoot, saveConfig, saveMeta } from './config.mjs';
 import {
   ensureStandardLabels,
   ghFetch,
@@ -41,9 +42,50 @@ const MIME = {
   '.webp': 'image/webp',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
   '.json': 'application/json; charset=utf-8',
   '.ico': 'image/x-icon',
+  '.pdf': 'application/pdf',
+  '.csv': 'text/csv; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.zip': 'application/zip',
 };
+
+const FILES_DIR = path.join(ASSETS_DIR, 'files');
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+function fileTypeFromName(name) {
+  const e = path.extname(String(name || '')).slice(1).toLowerCase();
+  if (e === 'pdf') return 'pdf';
+  if (e === 'fig') return 'fig';
+  if (['zip', 'tar', 'gz'].includes(e)) return 'zip';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'heic'].includes(e)) return 'img';
+  if (['xlsx', 'xls', 'csv', 'numbers'].includes(e)) return 'sheet';
+  if (['doc', 'docx', 'txt', 'md', 'pages', 'rtf'].includes(e)) return 'doc';
+  if (['js', 'ts', 'json', 'html', 'css', 'py'].includes(e)) return 'code';
+  return 'other';
+}
+
+function formatBytes(b) {
+  if (b < 1024) return `${b} B`;
+  if (b < 1048576) return `${Math.round(b / 1024)} KB`;
+  return `${(b / 1048576).toFixed(1)} MB`;
+}
+
+function hydrateFileRecord(f) {
+  return {
+    id: f.id,
+    name: f.name,
+    type: f.type || fileTypeFromName(f.name),
+    size: f.size || formatBytes(f.sizeBytes || 0),
+    project: f.project || null,
+    task: f.task || null,
+    by: f.by || 'm1',
+    at: f.at || Date.now(),
+    url: `/api/files/${encodeURIComponent(f.id)}`,
+  };
+}
 
 let cache = { at: 0, payload: null, inflight: null };
 
@@ -102,7 +144,15 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
   const projects = [];
   const tasks = [];
   const activity = [];
-  const files = [];
+  const storedFiles = Array.isArray(meta.files) ? meta.files.map(hydrateFileRecord) : [];
+  const files = [...storedFiles];
+  const filesByTask = new Map();
+  for (const f of storedFiles) {
+    if (!f.task) continue;
+    const arr = filesByTask.get(f.task) || [];
+    arr.push(f);
+    filesByTask.set(f.task, arr);
+  }
   const t3Base = (cfg.workspace?.t3BaseUrl || '').replace(/\/+$/, '');
 
   snapshots.forEach((snap, idx) => {
@@ -191,7 +241,7 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
         start: tMeta.start ?? null,
         labels: visibleLabelsFromIssue(issue),
         subtasks,
-        attachments: [],
+        attachments: filesByTask.get(tid) || [],
         deps: [],
         desc: `${markdownToHtml(prose)}${prLinksHtml}${ghLinkHtml}`,
         rawBody: issue.body || '',
@@ -332,6 +382,21 @@ async function readBody(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
+async function readRawBody(req, maxBytes = MAX_UPLOAD_BYTES) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      const err = new Error(`File exceeds ${formatBytes(maxBytes)} limit`);
+      err.status = 413;
+      throw err;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
@@ -385,6 +450,71 @@ async function handleApi(req, res, url) {
     const file = findLocalAsset(p.endsWith('/logo') ? 'logo' : 'avatar');
     if (!file) return sendJson(res, 404, { error: 'Asset not found' });
     return serveAssetFile(file, res);
+  }
+
+  if (m === 'POST' && p === '/api/files') {
+    const rawName = req.headers['x-file-name'] ? decodeURIComponent(String(req.headers['x-file-name'])) : 'file';
+    const baseName = path.basename(rawName).replace(/[\r\n\0]/g, '_') || 'file';
+    const project = req.headers['x-project-id'] ? decodeURIComponent(String(req.headers['x-project-id'])) : null;
+    const task = req.headers['x-task-id'] ? decodeURIComponent(String(req.headers['x-task-id'])) : null;
+    const buf = await readRawBody(req);
+    const id = `f_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+    const ext = path.extname(baseName).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 12);
+    const storedName = `${id}${ext}`;
+    fs.mkdirSync(FILES_DIR, { recursive: true, mode: 0o700 });
+    const dest = path.join(FILES_DIR, storedName);
+    fs.writeFileSync(dest, buf, { mode: 0o600 });
+    const record = {
+      id,
+      name: baseName,
+      storedName,
+      type: fileTypeFromName(baseName),
+      size: formatBytes(buf.length),
+      sizeBytes: buf.length,
+      project: project || null,
+      task: task || null,
+      by: 'm1',
+      at: Date.now(),
+    };
+    const meta = loadMeta();
+    meta.files.unshift(record);
+    saveMeta(meta);
+    invalidateCache();
+    return sendJson(res, 201, { ok: true, file: hydrateFileRecord(record) });
+  }
+
+  const fileMatch = p.match(/^\/api\/files\/([^/]+)$/);
+  if (fileMatch) {
+    const fileId = decodeURIComponent(fileMatch[1]);
+    const meta = loadMeta();
+    const idx = meta.files.findIndex(f => f.id === fileId);
+    if (idx === -1) return sendJson(res, 404, { error: 'File not found' });
+    const rec = meta.files[idx];
+    const filePath = path.join(FILES_DIR, path.basename(rec.storedName || ''));
+    if (m === 'GET') {
+      if (!fs.existsSync(filePath)) return sendJson(res, 404, { error: 'File missing on disk' });
+      const ext = path.extname(rec.name || '').toLowerCase();
+      const disp = url.searchParams.get('download') === '1' ? 'attachment' : 'inline';
+      const safeHeaderName = String(rec.name || 'file').replace(/["\r\n]/g, '_');
+      res.writeHead(200, {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Content-Disposition': `${disp}; filename="${safeHeaderName}"`,
+        'Cache-Control': 'private, max-age=3600',
+      });
+      fs.createReadStream(filePath).pipe(res);
+      return;
+    }
+    if (m === 'DELETE') {
+      meta.files.splice(idx, 1);
+      saveMeta(meta);
+      try {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      } catch {
+        /* ignore if already removed */
+      }
+      invalidateCache();
+      return sendJson(res, 200, { ok: true });
+    }
   }
 
   if (m === 'GET' && p === '/api/workspace') {
