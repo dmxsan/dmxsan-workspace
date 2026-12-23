@@ -25,4 +25,19 @@ export const api = {
     apiJson(`/api/issues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${number}/comments`, { method: 'POST', body: { body } }),
   patchProjectMeta: (owner, repo, payload) => apiJson(`/api/meta/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { method: 'PATCH', body: payload }),
   patchConfig: payload => apiJson('/api/config', { method: 'PATCH', body: payload }),
+  uploadFile: async (file, { project, task } = {}) => {
+    const res = await fetch('/api/files', {
+      method: 'POST',
+      headers: {
+        'X-File-Name': encodeURIComponent(file.name),
+        ...(project ? { 'X-Project-Id': encodeURIComponent(project) } : {}),
+        ...(task ? { 'X-Task-Id': encodeURIComponent(task) } : {}),
+      },
+      body: file,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+    return data;
+  },
+  deleteFile: id => apiJson(`/api/files/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

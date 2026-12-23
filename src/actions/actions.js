@@ -2,6 +2,7 @@
    ACTIONS · INPUT HANDLERS · DRAG & DROP · KEYBOARD · INIT
    ===================================================================== */
 import { $, $$, TODAY, addD, dOff, esc, fmtDate, iso, parse, uid } from '../core/utils.js';
+import { api } from '../core/api.js';
 import { PR, PSTAT, ST } from '../core/constants.js';
 import { seed } from '../data/seed.js';
 import { D, DEFAULT_PREFS, S, allTasks, canSee, commentsOf, logAct, me, mem, proj, save, task, tasksOf, visibleProjects } from '../core/store.js';
@@ -459,6 +460,10 @@ A.copyLink = el => {
   S.ui.pop = null;
   render();
   const d = el.dataset;
+  if (d.fid) {
+    const f = D().files.find(x => x.id === d.fid) || allTasks().flatMap(t => t.attachments || []).find(x => x.id === d.fid);
+    if (f?.url) return copy(`${location.origin}${f.url}`);
+  }
   const path =
     d.id && task(d.id)
       ? `task/${task(d.id).key}`
@@ -469,7 +474,7 @@ A.copyLink = el => {
           : d.id && proj(d.id)
             ? `project/${proj(d.id).key.toLowerCase()}`
             : '';
-  copy(`https://gr8rstudio.com/${D().ws.url}/${path}`);
+  copy(`${location.origin}/${path}`);
 };
 A.copyText = el => copy(el.dataset.text, 'Copied to clipboard');
 A.copyEmail = el => {
@@ -798,10 +803,15 @@ A.expandRow = el => {
 A.rmAttach = el => {
   const t = task(el.dataset.id);
   const f = t.attachments.find(a => a.id === el.dataset.aid);
+  if (!f) return;
   mutate(() => {
     t.attachments = t.attachments.filter(a => a.id !== el.dataset.aid);
+    D().files = D().files.filter(x => x.id !== f.id);
     logAct('removed a file from', t);
   });
+  if (f.url) {
+    api.deleteFile(f.id).catch(err => toast(err.message || `Failed to delete ${f.name}`, { kind: 'err' }));
+  }
   toast(`Removed ${f.name}`);
 };
 A.filePreview = el => {
@@ -821,32 +831,31 @@ export function handleFiles(files, ctx) {
     return;
   }
   S.ui.uploads = S.ui.uploads || [];
-  [...files].forEach(file => {
-    const up = { id: uid('u'), name: file.name, size: fsize(file.size), project: ctx.project, task: ctx.task, pct: 0 };
+  [...files].forEach(async file => {
+    const up = { id: uid('u'), name: file.name, size: fsize(file.size), project: ctx.project, task: ctx.task, pct: 15 };
     S.ui.uploads.push(up);
-    const iv = setInterval(() => {
-      up.pct = Math.min(100, up.pct + 9 + Math.round(Math.random() * 22));
-      const bar = document.getElementById('upbar-' + up.id),
-        pc = document.getElementById('upct-' + up.id);
-      if (bar) bar.style.setProperty('--p', up.pct / 100);
-      if (pc) pc.textContent = up.pct + '%';
-      if (up.pct >= 100) {
-        clearInterval(iv);
-        S.ui.uploads = S.ui.uploads.filter(x => x !== up);
-        const rec = { id: uid('f'), name: up.name, type: fileType(up.name), size: up.size, by: D().me, at: Date.now() };
-        D().files.unshift({ ...rec, project: up.project, task: up.task || null });
-        if (up.task) {
-          const t = task(up.task);
+    render();
+    try {
+      const res = await api.uploadFile(file, { project: ctx.project, task: ctx.task });
+      const rec = res.file;
+      S.ui.uploads = S.ui.uploads.filter(x => x !== up);
+      D().files.unshift(rec);
+      if (ctx.task) {
+        const t = task(ctx.task);
+        if (t) {
           t.attachments.push(rec);
-          logAct('added a file to', t, up.name);
+          logAct('added a file to', t, rec.name);
         }
-        save();
-        render();
-        toast(`Uploaded ${up.name}`);
       }
-    }, 220);
+      save();
+      render();
+      toast(`Uploaded ${rec.name}`);
+    } catch (err) {
+      S.ui.uploads = S.ui.uploads.filter(x => x !== up);
+      render();
+      toast(err.message || `Upload failed: ${file.name}`, { kind: 'err' });
+    }
   });
-  render();
 }
 IN.uploadFiles = el => {
   handleFiles(el.files, { project: el.dataset.project, task: el.dataset.task });
@@ -1664,14 +1673,17 @@ A.delFile = el => {
     ok: 'Delete file',
     danger: true,
     run: () => {
-      const snap = snapshot();
       if (
         mutate(() => {
           D().files = D().files.filter(x => x !== f);
-          if (f.task && task(f.task)) task(f.task).attachments = task(f.task).attachments.filter(a => a.name !== f.name);
+          if (f.task && task(f.task)) task(f.task).attachments = task(f.task).attachments.filter(a => a.id !== f.id && a.name !== f.name);
         })
-      )
-        toast(`Deleted ${f.name}`, { action: 'Undo', onAction: () => restore(snap) });
+      ) {
+        if (f.url) {
+          api.deleteFile(f.id).catch(err => toast(err.message || `Failed to delete ${f.name}`, { kind: 'err' }));
+        }
+        toast(`Deleted ${f.name}`);
+      }
     },
   });
 };

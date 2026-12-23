@@ -106,7 +106,9 @@ export function fsize(b) {
 export function filePrev(f) {
   const t = FT[f.type] || FT.other;
   let art;
-  if (f.type === 'img')
+  if (f.type === 'img' && f.url)
+    art = `<div class="art" style="padding:0;overflow:hidden"><img src="${esc(f.url)}" alt="${esc(f.name)}" style="width:100%;height:100%;object-fit:cover"></div>`;
+  else if (f.type === 'img')
     art = `<div class="art" style="padding:0;overflow:hidden;background:linear-gradient(135deg,color-mix(in srgb,${t.c} 35%,var(--surface)),color-mix(in srgb,${t.c} 10%,var(--surface)))"><svg viewBox="0 0 100 60" preserveAspectRatio="none" style="width:100%;height:100%"><path d="M0 60 L30 28 L52 46 L70 32 L100 58 L100 60Z" fill="color-mix(in srgb,${t.c} 45%,var(--surface))"/><circle cx="76" cy="16" r="7" fill="color-mix(in srgb,${t.c} 30%,var(--surface))"/></svg></div>`;
   else if (f.type === 'sheet') art = `<div class="art" style="display:grid;grid-template-columns:repeat(4,1fr);gap:3px">${'<i></i>'.repeat(20)}</div>`;
   else if (f.type === 'fig')
