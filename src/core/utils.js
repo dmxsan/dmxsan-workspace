@@ -82,3 +82,14 @@ export function dayBucket(ts) {
   if (n > -7) return 'This week';
   return 'Earlier';
 }
+export function parseRepoSlug(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const urlMatch = s.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:\/.*)?$/i);
+  if (urlMatch) return { owner: urlMatch[1], repo: urlMatch[2] };
+  const sshMatch = s.match(/^git@github\.com:([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/i);
+  if (sshMatch) return { owner: sshMatch[1], repo: sshMatch[2] };
+  const slugMatch = s.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  if (slugMatch) return { owner: slugMatch[1], repo: slugMatch[2] };
+  return null;
+}

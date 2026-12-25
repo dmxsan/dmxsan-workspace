@@ -1,5 +1,5 @@
 /* ---------------- MODALS ---------------- */
-import { $$, MOD, ago, esc, fmtDate } from '../core/utils.js';
+import { $$, MOD, ago, esc, fmtDate, parseRepoSlug } from '../core/utils.js';
 import { ic } from '../core/icons.js';
 import { PCOLORS, PICONS } from '../core/constants.js';
 import { D, S, mem, pColor, proj, task, teamsList } from '../core/store.js';
@@ -139,13 +139,72 @@ export const TEMPLATES = [
 export function projectModal(m, H) {
   const f = S.ui.pform;
   const err = S.ui.errors.pname;
+  const repoErr = S.ui.errors.repo;
+  const syncOn = S.ui.sync.enabled;
+  const isGithub = !m.edit && syncOn && f.source === 'github';
+  const repos = S.ui.sync.repos || [];
+  const untrackedRepos = repos.filter(r => !r.tracked);
+  const slugLower = (f.repoSlug || '').trim().toLowerCase();
+  const parsedSlug = parseRepoSlug(f.repoSlug);
+  const exactRepo = parsedSlug ? untrackedRepos.find(r => r.fullName.toLowerCase() === `${parsedSlug.owner}/${parsedSlug.repo}`.toLowerCase()) : null;
+  const filteredRepos =
+    slugLower && !exactRepo
+      ? untrackedRepos.filter(r => r.fullName.toLowerCase().includes(slugLower) || (r.description || '').toLowerCase().includes(slugLower))
+      : untrackedRepos;
+  const namePlaceholder = isGithub && parsedSlug ? parsedSlug.repo : 'e.g. Website Redesign';
+
   return `${H(m.edit ? 'Project settings' : 'New project', m.edit ? '' : 'Projects hold tasks, files, and conversations for one body of work.')}
   <form class="modal-b" data-submit="submitProject">
+    ${
+      m.edit
+        ? ''
+        : syncOn
+          ? `<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+              <div class="seg" role="radiogroup" aria-label="Project source">
+                <button type="button" role="radio" aria-checked="${isGithub}" class="${isGithub ? 'on' : ''}" data-a="pformSet" data-f="source" data-v="github">${ic('git-branch', 13)}GitHub repository</button>
+                <button type="button" role="radio" aria-checked="${!isGithub}" class="${!isGithub ? 'on' : ''}" data-a="pformSet" data-f="source" data-v="local">${ic('hard-drive', 13)}Local only</button>
+              </div>
+              <span class="faint" style="font-size:12px">${isGithub ? 'Two-way GitHub sync' : 'Saved in this browser only'}</span>
+            </div>`
+          : `<div class="alert info">${ic('info', 14)}<span><b>Local only:</b> saved in this browser. Start the sync server (<code>npm start</code>) to connect GitHub repositories.</span></div>`
+    }
+    ${
+      isGithub
+        ? `<div class="field">
+            <div class="row" style="justify-content:space-between;margin-bottom:4px">
+              <label class="label" for="p-repo" style="margin:0">GitHub repository</label>
+              <button type="button" class="btn btn-ghost btn-xs" data-a="loadGitHubRepos" ${S.ui.sync.reposLoading ? 'disabled' : ''}>${ic('refresh-cw', 12, S.ui.sync.reposLoading ? 'spin' : '')}${S.ui.sync.reposLoading ? 'Loading…' : repos.length ? 'Refresh list' : 'Load my repos'}</button>
+            </div>
+            <input class="input ${repoErr ? 'is-error' : ''}" id="p-repo" data-in="pform" data-f="repoSlug" data-key-enter="submitProject" value="${esc(f.repoSlug || '')}" placeholder="owner/repo or https://github.com/owner/repo" autofocus aria-invalid="${!!repoErr}">
+            ${repoErr ? `<span class="err">${ic('circle-alert', 12)}${esc(repoErr)}</span>` : '<span class="hint">Enter any accessible <code>owner/repo</code> manually or pick one below.</span>'}
+            ${
+              S.ui.sync.reposLoading && !repos.length
+                ? '<div class="faint" style="font-size:12.5px;padding:8px 0">Loading your GitHub repositories…</div>'
+                : untrackedRepos.length
+                  ? `<div class="panel" style="max-height:152px;overflow:auto;margin-top:4px">${
+                      filteredRepos.length
+                        ? filteredRepos
+                            .slice(0, 40)
+                            .map(r => {
+                              const picked = exactRepo && exactRepo.fullName === r.fullName;
+                              return `<button type="button" class="mi" data-a="pickRepo" data-owner="${esc(r.owner)}" data-repo="${esc(r.repo)}" data-desc="${esc(r.description || '')}" style="width:100%;text-align:left">${ic(r.private ? 'lock' : 'git-branch', 13)}<span class="grow trunc"><b style="font-weight:500">${esc(r.fullName)}</b>${r.description ? ` <span class="faint">— ${esc(r.description)}</span>` : ''}</span>${picked ? ic('check', 13) : ''}</button>`;
+                            })
+                            .join('')
+                        : '<div class="mi faint" style="cursor:default">No matching repos in loaded list — press Connect to track by owner/repo</div>'
+                    }</div>`
+                  : ''
+            }
+          </div>
+          <div class="alert info">${ic('git-branch', 14)}<span><b>GitHub synced:</b> issues, pull requests, and milestones sync two-way with this repository.</span></div>`
+        : !m.edit && syncOn
+          ? `<div class="alert info">${ic('hard-drive', 14)}<span><b>Local only:</b> stored in this browser's storage and kept separate from GitHub-synced projects.</span></div>`
+          : ''
+    }
     <div class="row" style="gap:10px;align-items:flex-start">
       <button type="button" class="picon lg" style="--c:${PCOLORS[f.color]};cursor:default;flex-shrink:0;margin-top:22px" aria-hidden="true" tabindex="-1">${ic(f.icon, 18)}</button>
-      <div class="field grow"><label class="label" for="p-name">Project name</label><input class="input ${err ? 'is-error' : ''}" id="p-name" data-in="pform" data-f="name" value="${esc(f.name)}" placeholder="e.g. Website Redesign" autofocus aria-invalid="${!!err}">${err ? `<span class="err">${ic('circle-alert', 12)}${err}</span>` : ''}</div>
+      <div class="field grow"><label class="label" for="p-name">Project name</label><input class="input ${err ? 'is-error' : ''}" id="p-name" data-in="pform" data-f="name" value="${esc(f.name)}" placeholder="${esc(namePlaceholder)}" ${isGithub ? '' : 'autofocus'} aria-invalid="${!!err}">${err ? `<span class="err">${ic('circle-alert', 12)}${err}</span>` : ''}</div>
     </div>
-    <div class="field"><label class="label" for="p-desc">Description</label><textarea class="textarea" id="p-desc" data-in="pform" data-f="desc" rows="2" placeholder="What is this project about?">${esc(f.desc)}</textarea></div>
+    <div class="field"><label class="label" for="p-desc">Description</label><textarea class="textarea" id="p-desc" data-in="pform" data-f="desc" rows="2" placeholder="${isGithub ? 'Optional (defaults to repository description)' : 'What is this project about?'}">${esc(f.desc)}</textarea></div>
     <div class="row" style="gap:16px;align-items:flex-start;flex-wrap:wrap">
       <div class="field" style="flex:1;min-width:220px"><span class="label">Icon</span><div class="iconpick" role="radiogroup" aria-label="Icon">${PICONS.map(i => `<button type="button" role="radio" aria-checked="${f.icon === i}" class="${f.icon === i ? 'on' : ''}" data-a="pformSet" data-f="icon" data-v="${i}" aria-label="${i}">${ic(i, 15)}</button>`).join('')}</div></div>
       <div class="field"><span class="label">Color</span><div class="swatches" role="radiogroup" aria-label="Color" style="max-width:140px">${Object.entries(
@@ -167,9 +226,9 @@ export function projectModal(m, H) {
         .join('')}</select></div>
       <div class="field" style="flex:1;min-width:150px"><label class="label" for="p-due">Target date</label><input type="date" class="input" id="p-due" data-in="pform" data-f="due" value="${f.due || ''}"></div>
     </div>
-    ${m.edit ? '' : `<div class="field"><span class="label">Template</span><div class="tmpls" role="radiogroup">${TEMPLATES.map(t => `<button type="button" role="radio" aria-checked="${f.tmpl === t.id}" class="opt ${f.tmpl === t.id ? 'on' : ''}" data-a="pformSet" data-f="tmpl" data-v="${t.id}" style="padding:10px">${ic(t.icon, 16)}<b style="font-size:12.5px">${t.name}</b><span>${t.tasks.length ? t.tasks.length + ' starter tasks' : t.desc}</span></button>`).join('')}</div></div>`}
+    ${m.edit || isGithub ? '' : `<div class="field"><span class="label">Template</span><div class="tmpls" role="radiogroup">${TEMPLATES.map(t => `<button type="button" role="radio" aria-checked="${f.tmpl === t.id}" class="opt ${f.tmpl === t.id ? 'on' : ''}" data-a="pformSet" data-f="tmpl" data-v="${t.id}" style="padding:10px">${ic(t.icon, 16)}<b style="font-size:12.5px">${t.name}</b><span>${t.tasks.length ? t.tasks.length + ' starter tasks' : t.desc}</span></button>`).join('')}</div></div>`}
   </form>
-  <div class="modal-f"><span class="sp"></span><button class="btn btn-secondary" data-a="closeModal">Cancel</button><button class="btn btn-primary" data-a="submitProject">${m.edit ? 'Save changes' : 'Create project'}</button></div>`;
+  <div class="modal-f"><span class="sp"></span><button class="btn btn-secondary" data-a="closeModal">Cancel</button><button class="btn btn-primary" data-a="submitProject" ${f.submitting ? 'disabled' : ''}>${m.edit ? 'Save changes' : isGithub ? (f.submitting ? 'Connecting…' : 'Connect repository') : 'Create project'}</button></div>`;
 }
 export const PERMS = ['Can view', 'Can comment', 'Can edit', 'Full access'];
 export function shareModal(m, H) {

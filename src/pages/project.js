@@ -59,6 +59,13 @@ export function pageProject() {
         <h1>${esc(p.name)}</h1>
         <button class="ibtn ibtn-sm" data-a="toggleFavProj" data-id="${p.id}" data-tip="${p.fav ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${p.fav}" aria-label="Favorite" style="${p.fav ? 'color:var(--amber)' : ''}">${ic('star', 15)}</button>
         <button class="pillbtn bordered" data-a="pop" data-pop="pstatus" data-id="${p.id}" aria-label="Project status" style="height:24px"><span class="pdot" style="--c:${PSTAT[p.status].c};border-radius:50%;width:7px;height:7px"></span>${PSTAT[p.status].name}${ic('chevron-down', 12)}</button>
+        ${
+          p.github
+            ? `<a class="badge" href="${esc(p.github.url)}" target="_blank" rel="noopener noreferrer">${ic('git-branch', 11)}${esc(p.github.fullName)}</a>`
+            : S.ui.sync.enabled
+              ? `<span class="badge gray" data-tip="Saved in this browser only">${ic('hard-drive', 11)}Local only</span>`
+              : ''
+        }
         <span class="sp"></span>
         <div class="row" style="gap:4px">
           <button class="row" data-a="share" data-id="${p.id}" aria-label="Members" style="gap:0">${avStack(p.members, 5, 'md')}</button>

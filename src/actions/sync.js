@@ -1,7 +1,7 @@
 /* =====================================================================
    GITHUB SYNC & T3 CODE INTEGRATION
    ===================================================================== */
-import { $ } from '../core/utils.js';
+import { $, parseRepoSlug } from '../core/utils.js';
 import { api } from '../core/api.js';
 import { D, S, mem, proj, save, task } from '../core/store.js';
 import { render } from '../shell/render.js';
@@ -9,18 +9,32 @@ import { toast } from '../ui/toast.js';
 import { A, SYNC, copy } from './actions.js';
 
 export function applyWorkspacePayload(payload) {
-  const prevNotifs = D().notifs || [];
-  const prevSaved = D().savedViews || [];
-  const prevSearches = D().recentSearches || [];
-  const prevComments = D().comments || [];
+  const prev = D();
+  const prevNotifs = prev.notifs || [];
+  const prevSaved = prev.savedViews || [];
+  const prevSearches = prev.recentSearches || [];
+  const prevComments = prev.comments || [];
 
-  // Keep any loaded GitHub comments for the currently open drawer task.
+  // Preserve explicitly created local-only projects across GitHub sync refreshes.
+  const localProjects = (prev.projects || []).filter(p => !p.github);
+  const localProjIds = new Set(localProjects.map(p => p.id));
+  const localTasks = (prev.tasks || []).filter(t => localProjIds.has(t.project));
+  const localTaskIds = new Set(localTasks.map(t => t.id));
+  const serverFileIds = new Set((payload.files || []).map(f => f.id));
+  const localFiles = (prev.files || []).filter(f => !serverFileIds.has(f.id) && (!f.project || localProjIds.has(f.project)));
+  const localProjOrder = (prev.projOrder || []).filter(id => localProjIds.has(id));
+
+  // Keep any loaded GitHub comments for the currently open drawer task and local-only tasks.
   const openTid = S.ui.drawer;
-  const keptComments = openTid ? prevComments.filter(c => c.task === openTid) : [];
+  const keptComments = prevComments.filter(c => c.task === openTid || localTaskIds.has(c.task));
 
   S.data = {
-    ...D(),
+    ...prev,
     ...payload,
+    projects: [...localProjects, ...(payload.projects || [])],
+    projOrder: [...localProjOrder, ...(payload.projOrder || []).filter(id => !localProjIds.has(id))],
+    tasks: [...(payload.tasks || []), ...localTasks],
+    files: [...(payload.files || []), ...localFiles],
     notifs: prevNotifs,
     savedViews: prevSaved,
     recentSearches: prevSearches,
@@ -253,6 +267,25 @@ A.toggleTrackRepo = async el => {
   }
 };
 
+A.trackRepoSlug = async () => {
+  const input = $('#sync-repo-slug');
+  const parsed = parseRepoSlug(input?.value || '');
+  if (!parsed) {
+    toast('Enter a GitHub repo as owner/repo or URL', { kind: 'err' });
+    input?.focus();
+    return;
+  }
+  try {
+    const res = await api.trackRepo({ owner: parsed.owner, repo: parsed.repo });
+    const trackedName = res.repo ? `${res.repo.owner}/${res.repo.repo}` : `${parsed.owner}/${parsed.repo}`;
+    if (input) input.value = '';
+    toast(`Tracking ${trackedName}`);
+    await bootstrapSync(true);
+  } catch (err) {
+    toast(`Could not track repo: ${err.message}`, { kind: 'err' });
+  }
+};
+
 A.setupRepoLabels = async el => {
   const { owner, repo } = el.dataset;
   try {
@@ -286,3 +319,5 @@ SYNC.desc = syncDescription;
 SYNC.comment = syncComment;
 SYNC.openTask = loadTaskComments;
 SYNC.projectMeta = syncProjectMeta;
+SYNC.refreshWorkspace = () => bootstrapSync(true);
+SYNC.loadGitHubRepos = () => A.loadGitHubRepos();

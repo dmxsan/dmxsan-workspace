@@ -1,7 +1,7 @@
 /* =====================================================================
    ACTIONS · INPUT HANDLERS · DRAG & DROP · KEYBOARD · INIT
    ===================================================================== */
-import { $, $$, TODAY, addD, dOff, esc, fmtDate, iso, parse, uid } from '../core/utils.js';
+import { $, $$, TODAY, addD, dOff, esc, fmtDate, iso, parse, parseRepoSlug, uid } from '../core/utils.js';
 import { api } from '../core/api.js';
 import { PR, PSTAT, ST } from '../core/constants.js';
 import { seed } from '../data/seed.js';
@@ -1275,11 +1275,40 @@ A.clearProjFilters = () => {
   S.ui.projStatus = 'all';
   render();
 };
-A.newProject = () => {
-  S.ui.pform = { name: '', desc: '', icon: 'folder', color: 'indigo', team: me().team, lead: D().me, due: dOff(30), tmpl: 'blank' };
+A.newProject = el => {
+  const source = el?.dataset?.source || (S.ui.sync.enabled ? 'github' : 'local');
+  S.ui.pform = {
+    source,
+    repoSlug: '',
+    nameTouched: false,
+    descTouched: false,
+    submitting: false,
+    name: '',
+    desc: '',
+    icon: source === 'github' ? 'folder-kanban' : 'folder',
+    color: source === 'github' ? 'blue' : 'indigo',
+    team: me().team,
+    lead: D().me,
+    due: dOff(30),
+    tmpl: 'blank',
+  };
   S.ui.errors = {};
   S.ui.pop = null;
   openModal({ type: 'project' });
+  if (S.ui.sync.enabled && source === 'github' && !S.ui.sync.repos && !S.ui.sync.reposLoading) {
+    SYNC.loadGitHubRepos?.();
+  }
+};
+A.importGitHubProject = () => A.newProject({ dataset: { source: 'github' } });
+A.pickRepo = el => {
+  const f = S.ui.pform;
+  const { owner, repo, desc } = el.dataset;
+  f.repoSlug = `${owner}/${repo}`;
+  if (!f.nameTouched) f.name = repo;
+  if (!f.descTouched) f.desc = desc || '';
+  S.ui.errors.repo = null;
+  S.ui.errors.pname = null;
+  render();
 };
 A.editProject = el => {
   const p = proj(el.dataset.id);
@@ -1289,17 +1318,33 @@ A.editProject = el => {
   openModal({ type: 'project', edit: p.id });
 };
 IN.pform = el => {
-  S.ui.pform[el.dataset.f] = el.value;
-  if (el.dataset.f === 'name' && S.ui.errors.pname && el.value.trim()) {
-    S.ui.errors.pname = null;
+  const field = el.dataset.f;
+  const f = S.ui.pform;
+  f[field] = el.value;
+  if (field === 'name') {
+    f.nameTouched = Boolean(el.value.trim());
+    if (S.ui.errors.pname && el.value.trim()) {
+      S.ui.errors.pname = null;
+      render();
+    }
+  } else if (field === 'desc') {
+    f.descTouched = Boolean(el.value.trim());
+  } else if (field === 'repoSlug') {
+    S.ui.errors.repo = null;
     render();
   }
 };
 A.pformSet = el => {
-  S.ui.pform[el.dataset.f] = el.dataset.v;
+  const f = S.ui.pform;
+  f[el.dataset.f] = el.dataset.v;
   if (el.dataset.f === 'tmpl') {
     const t = TEMPLATES.find(x => x.id === el.dataset.v);
-    if (t && S.ui.pform.icon === 'folder') S.ui.pform.icon = t.icon === 'file' ? 'folder' : t.icon;
+    if (t && f.icon === 'folder') f.icon = t.icon === 'file' ? 'folder' : t.icon;
+  } else if (el.dataset.f === 'source') {
+    S.ui.errors = {};
+    if (el.dataset.v === 'github' && S.ui.sync.enabled && !S.ui.sync.repos && !S.ui.sync.reposLoading) {
+      SYNC.loadGitHubRepos?.();
+    }
   }
   render();
 };
@@ -1355,11 +1400,62 @@ export function createProject(f, tmplId) {
   );
   return p;
 }
-A.submitProject = () => {
+KEY.submitProject = () => A.submitProject();
+A.submitProject = async () => {
   const m = S.ui.modals[S.ui.modals.length - 1];
   const f = S.ui.pform;
+  if (f.submitting) return;
   f.name = ($('#p-name')?.value || '').trim();
   f.desc = $('#p-desc')?.value || '';
+  if (!m.edit && S.ui.sync.enabled && f.source === 'github') {
+    const rawRepo = ($('#p-repo')?.value ?? f.repoSlug ?? '').trim();
+    f.repoSlug = rawRepo;
+    const parsed = parseRepoSlug(rawRepo);
+    if (!parsed) {
+      S.ui.errors.repo = 'Enter a GitHub repository as owner/repo or URL';
+      render();
+      $('#p-repo')?.focus();
+      return;
+    }
+    const existing = D().projects.find(p => p.github?.fullName?.toLowerCase() === `${parsed.owner}/${parsed.repo}`.toLowerCase());
+    if (existing) {
+      S.ui.modals.pop();
+      go('project', { id: existing.id, tab: S.prefs.defaultTab || 'board' });
+      toast(`${existing.github.fullName} is already in your workspace`);
+      return;
+    }
+    f.submitting = true;
+    S.ui.errors = {};
+    render();
+    try {
+      const res = await api.trackRepo({
+        owner: parsed.owner,
+        repo: parsed.repo,
+        name: f.name || parsed.repo,
+        desc: f.desc,
+        color: f.color,
+        icon: f.icon,
+        team: f.team,
+        due: f.due,
+      });
+      const trackedOwner = res.repo?.owner || parsed.owner;
+      const trackedName = res.repo?.repo || parsed.repo;
+      if (S.ui.sync.repos) {
+        const hit = S.ui.sync.repos.find(r => r.owner.toLowerCase() === trackedOwner.toLowerCase() && r.repo.toLowerCase() === trackedName.toLowerCase());
+        if (hit) hit.tracked = true;
+      }
+      await SYNC.refreshWorkspace?.();
+      S.ui.modals.pop();
+      go('project', { id: `gh:${trackedOwner}/${trackedName}`, tab: S.prefs.defaultTab || 'board' });
+      toast(`Connected ${trackedOwner}/${trackedName}`);
+    } catch (err) {
+      f.submitting = false;
+      S.ui.errors.repo = err.message || 'Could not track repository';
+      render();
+      $('#p-repo')?.focus();
+    }
+    return;
+  }
   if (!f.name) {
     S.ui.errors.pname = 'Give the project a name';
     render();

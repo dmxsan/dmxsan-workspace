@@ -92,6 +92,10 @@ export function settingsBody(sec, title) {
           <div><button class="btn btn-secondary btn-sm" data-a="saveSyncConfig">Save sync settings</button></div>
         </div></div>
         <div class="sblock"><h2>Tracked repositories (${(sy.trackedRepos || []).length})</h2>
+          <form class="row" style="gap:8px;margin-bottom:10px;max-width:460px" data-submit="trackRepoSlug">
+            <input class="input grow" id="sync-repo-slug" placeholder="owner/repo or https://github.com/owner/repo" aria-label="GitHub repository owner/repo">
+            <button class="btn btn-secondary btn-sm" type="submit">Track repo</button>
+          </form>
           <div class="panel" style="overflow:hidden">${
             (sy.trackedRepos || [])
               .map(

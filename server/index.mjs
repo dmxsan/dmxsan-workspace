@@ -660,26 +660,52 @@ async function handleApi(req, res, url) {
 
   if (m === 'POST' && p === '/api/repos/track') {
     const body = await readBody(req);
-    const { owner, repo, name, key, color, icon, team } = body;
+    const { owner, repo, name, desc, due, key, color, icon, team } = body;
     if (!owner || !repo) return sendJson(res, 400, { error: 'owner and repo are required' });
+    if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) {
+      return sendJson(res, 400, { error: 'Invalid owner or repo name' });
+    }
+    const repoInfo = await ghFetch(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`).catch(err => {
+      if (err.status === 404) {
+        const notFound = new Error(`Repository ${owner}/${repo} not found or inaccessible on GitHub`);
+        notFound.status = 404;
+        throw notFound;
+      }
+      if (err.status === 401 || err.status === 403) throw err;
+      return null;
+    });
+    const canonicalOwner = repoInfo?.owner?.login || owner;
+    const canonicalRepo = repoInfo?.name || repo;
     const cfg = loadConfig();
-    if (!cfg.repos.some(r => r.owner.toLowerCase() === owner.toLowerCase() && r.repo.toLowerCase() === repo.toLowerCase())) {
+    let entry = cfg.repos.find(r => r.owner.toLowerCase() === canonicalOwner.toLowerCase() && r.repo.toLowerCase() === canonicalRepo.toLowerCase());
+    if (!entry) {
       const used = new Set(cfg.repos.map(r => r.key));
-      let k = (key || repo.slice(0, 3)).toUpperCase().replace(/[^A-Z0-9]/g, '');
+      let k = (key || canonicalRepo.slice(0, 3)).toUpperCase().replace(/[^A-Z0-9]/g, '');
       while (used.has(k)) k = `${k.slice(0, 2)}${used.size}`;
-      cfg.repos.push({
-        owner,
-        repo,
+      entry = {
+        owner: canonicalOwner,
+        repo: canonicalRepo,
         key: k || 'GH',
-        name: name || repo,
+        name: name || canonicalRepo,
         color: color || 'blue',
         icon: icon || 'folder-kanban',
         team: team || 'eng',
-      });
+      };
+      cfg.repos.push(entry);
       saveConfig(cfg);
-      invalidateCache();
     }
-    return sendJson(res, 200, { ok: true, repos: cfg.repos });
+    if ((typeof desc === 'string' && desc.trim()) || due) {
+      const meta = loadMeta();
+      const pid = `gh:${canonicalOwner}/${canonicalRepo}`;
+      meta.projects[pid] = {
+        ...(meta.projects[pid] || {}),
+        ...(typeof desc === 'string' && desc.trim() ? { desc: desc.trim() } : {}),
+        ...(due ? { due } : {}),
+      };
+      saveMeta(meta);
+    }
+    invalidateCache();
+    return sendJson(res, 200, { ok: true, repo: entry, repos: cfg.repos });
   }
 
   if (m === 'DELETE' && p === '/api/repos/track') {
