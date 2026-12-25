@@ -40,4 +40,6 @@ export const api = {
     return data;
   },
   deleteFile: id => apiJson(`/api/files/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  renameFile: (id, name) => apiJson(`/api/files/${encodeURIComponent(id)}`, { method: 'PATCH', body: { name } }),
+  duplicateFile: id => apiJson(`/api/files/${encodeURIComponent(id)}/duplicate`, { method: 'POST' }),
 };

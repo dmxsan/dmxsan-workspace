@@ -22,6 +22,8 @@ export const A = {},
   BLUR = {},
   SYNC = {};
 
+const taskSyncPromises = new WeakMap();
+
 /* ---------- task mutations ---------- */
 export function nextKey(p) {
   p.seq = (p.seq || 200) + 1;
@@ -59,7 +61,11 @@ export function createTask(f) {
   D().tasks.push(t);
   fxSet({ added: t.id });
   logAct('created', t);
-  if (!f._skipSync) SYNC.createTask?.(t);
+  if (!f._skipSync && SYNC.createTask) {
+    const pSync = Promise.resolve(SYNC.createTask(t));
+    taskSyncPromises.set(t, pSync);
+    pSync.finally(() => taskSyncPromises.delete(t));
+  }
   return t;
 }
 export const RECUR_DAYS = { Daily: 1, Weekly: 7, 'Every 2 weeks': 14, Monthly: 30 };
@@ -452,6 +458,7 @@ A.toggleFavProj = el => {
   mutate(() => {
     p.fav = !p.fav;
   });
+  SYNC.projectMeta?.(p, { fav: p.fav });
   S.ui.pop = null;
   render();
   toast(p.fav ? `Added ${p.name} to favorites` : 'Removed from favorites', { ms: 1800 });
@@ -595,7 +602,8 @@ IN.formMore = el => {
   S.ui.form.more = el.checked;
 };
 IN.formFiles = el => {
-  [...el.files].forEach(f => S.ui.form.files.push({ name: f.name, size: fsize(f.size), type: fileType(f.name) }));
+  [...el.files].forEach(f => S.ui.form.files.push({ name: f.name, size: fsize(f.size), type: fileType(f.name), raw: f }));
+  el.value = '';
   render();
 };
 KEY.formAddSub = el => {
@@ -626,7 +634,7 @@ A.submitTask = () => {
     return;
   }
   S.ui.errors = {};
-  const files = f.files.map(x => ({ id: uid('a'), name: x.name, type: x.type, size: x.size, by: D().me, at: Date.now() }));
+  const pendingRawFiles = f.files.map(x => x.raw).filter(Boolean);
   const base = {
     title,
     project: f.project,
@@ -641,6 +649,7 @@ A.submitTask = () => {
   };
   if (m.edit) {
     const t = task(m.edit);
+    let descChanged = false;
     if (
       !mutate(() => {
         applyPatch(t, base);
@@ -650,12 +659,15 @@ A.submitTask = () => {
             .replace(/<[^>]+>/g, ' ')
             .replace(/\s+/g, ' ')
             .trim()
-        )
+        ) {
           t.desc = f.desc ? `<p>${esc(f.desc)}</p>` : '';
-        t.attachments.push(...files);
+          descChanged = true;
+        }
       })
     )
       return;
+    if (descChanged) SYNC.desc?.(t);
+    if (pendingRawFiles.length) handleFiles(pendingRawFiles, { project: t.project, task: t.id });
     S.ui.modals.pop();
     render();
     toast('Changes saved');
@@ -664,11 +676,14 @@ A.submitTask = () => {
   let t;
   if (
     !mutate(() => {
-      t = createTask({ ...base, desc: f.desc ? `<p>${esc(f.desc)}</p>` : '', attachments: files });
-      files.forEach(x => D().files.unshift({ ...x, project: t.project, task: t.id }));
+      t = createTask({ ...base, desc: f.desc ? `<p>${esc(f.desc)}</p>` : '', attachments: [] });
     })
   )
     return;
+  const pendingSync = taskSyncPromises.get(t);
+  if (pendingRawFiles.length) {
+    Promise.resolve(pendingSync).then(() => handleFiles(pendingRawFiles, { project: t.project, task: t.id }));
+  }
   if (f.more) {
     Object.assign(f, { title: '', desc: '', subtasks: [], files: [] });
     render();
@@ -828,10 +843,40 @@ A.previewFile = el => {
   S.ui.pop = null;
   if (f) openModal({ type: 'filePreview', file: f, tid: f.task });
 };
+function recordUploadedFile(rec, taskId) {
+  D().files.unshift(rec);
+  if (taskId) {
+    const t = task(taskId);
+    if (t) {
+      t.attachments.push(rec);
+      logAct('added a file to', t, rec.name);
+    }
+  }
+  save();
+  render();
+  toast(`Uploaded ${rec.name}`);
+}
+
 export function handleFiles(files, ctx) {
   if (!files || !files.length) return;
   if (S.ui.offline) {
     toast("Upload failed — you're offline.", { kind: 'err', action: 'Try again', onAction: () => {} });
+    return;
+  }
+  if (!S.ui.sync.enabled) {
+    [...files].forEach(file => {
+      const rec = {
+        id: uid('f'),
+        name: file.name,
+        type: fileType(file.name),
+        size: fsize(file.size),
+        project: ctx.project || null,
+        task: ctx.task || null,
+        by: D().me,
+        at: Date.now(),
+      };
+      recordUploadedFile(rec, ctx.task);
+    });
     return;
   }
   S.ui.uploads = S.ui.uploads || [];
@@ -841,19 +886,8 @@ export function handleFiles(files, ctx) {
     render();
     try {
       const res = await api.uploadFile(file, { project: ctx.project, task: ctx.task });
-      const rec = res.file;
       S.ui.uploads = S.ui.uploads.filter(x => x !== up);
-      D().files.unshift(rec);
-      if (ctx.task) {
-        const t = task(ctx.task);
-        if (t) {
-          t.attachments.push(rec);
-          logAct('added a file to', t, rec.name);
-        }
-      }
-      save();
-      render();
-      toast(`Uploaded ${rec.name}`);
+      recordUploadedFile(res.file, ctx.task);
     } catch (err) {
       S.ui.uploads = S.ui.uploads.filter(x => x !== up);
       render();
@@ -1348,7 +1382,7 @@ A.submitProject = () => {
         }),
       )
     ) {
-      SYNC.projectMeta?.(p, { name: f.name, color: f.color, icon: f.icon, team: f.team, due: f.due });
+      SYNC.projectMeta?.(p, { name: f.name, desc: f.desc, color: f.color, icon: f.icon, team: f.team, due: f.due });
       S.ui.modals.pop();
       render();
       toast('Project updated');
@@ -1642,8 +1676,26 @@ IN.fileSort = el => {
   S.ui.fileSort = el.value;
   render();
 };
+function applyFileRename(f, name, type) {
+  mutate(() => {
+    f.name = name;
+    f.type = type;
+    const t = f.task ? task(f.task) : null;
+    const att = t?.attachments?.find(a => a.id === f.id);
+    if (att) {
+      att.name = name;
+      att.type = type;
+    }
+  });
+}
+
+function copyFileName(name) {
+  return /\.[a-z0-9]+$/i.test(name) ? name.replace(/(\.[^.]+)$/, ' copy$1') : `${name} copy`;
+}
+
 A.renameFile = el => {
   const f = D().files.find(x => x.id === el.dataset.id);
+  if (!f) return;
   S.ui.pop = null;
   openModal({
     type: 'prompt',
@@ -1651,22 +1703,39 @@ A.renameFile = el => {
     label: 'File name',
     value: f.name,
     run: v => {
-      if (v)
-        mutate(() => {
-          f.name = v;
-          f.type = fileType(v);
+      if (!v || v === f.name) return;
+      const prevName = f.name;
+      const prevType = f.type;
+      applyFileRename(f, v, fileType(v));
+      if (S.ui.sync.enabled && f.url) {
+        api.renameFile(f.id, v).catch(err => {
+          applyFileRename(f, prevName, prevType);
+          toast(err.message || `Failed to rename ${prevName}`, { kind: 'err' });
         });
+      }
     },
   });
 };
 A.dupFile = el => {
   const f = D().files.find(x => x.id === el.dataset.id);
+  if (!f) return;
   S.ui.pop = null;
-  mutate(() => {
-    const i = D().files.indexOf(f);
-    D().files.splice(i + 1, 0, { ...f, id: uid('f'), name: f.name.replace(/(\.[^.]+)$/, ' copy$1'), at: Date.now(), by: D().me });
-  });
-  toast('File duplicated');
+  const insertCopy = rec => {
+    mutate(() => {
+      const i = D().files.indexOf(f);
+      D().files.splice(i >= 0 ? i + 1 : 0, 0, rec);
+      if (rec.task && task(rec.task)) task(rec.task).attachments.push(rec);
+    });
+    toast('File duplicated');
+  };
+  if (S.ui.sync.enabled && f.url) {
+    api
+      .duplicateFile(f.id)
+      .then(res => insertCopy(res.file))
+      .catch(err => toast(err.message || `Failed to duplicate ${f.name}`, { kind: 'err' }));
+    return;
+  }
+  insertCopy({ ...f, id: uid('f'), name: copyFileName(f.name), at: Date.now(), by: D().me });
 };
 A.delFile = el => {
   const f = D().files.find(x => x.id === el.dataset.id);

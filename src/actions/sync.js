@@ -132,11 +132,16 @@ export async function syncTaskCreate(t) {
       relatedPrs: [],
     };
     if (S.ui.drawer === oldId) S.ui.drawer = newId;
+    D().files.forEach(f => {
+      if (f.task === oldId) f.task = newId;
+    });
     save();
     render();
     toast(`Created ${p.github.fullName}#${res.number} on GitHub`);
+    return t;
   } catch (err) {
     toast(`GitHub issue create failed: ${err.message}`, { kind: 'err' });
+    return null;
   }
 }
 

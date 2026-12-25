@@ -81,6 +81,15 @@ function formatBytes(b) {
   return `${(b / 1048576).toFixed(1)} MB`;
 }
 
+function makeStoredFile(name) {
+  const id = `f_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+  const ext = path
+    .extname(name)
+    .replace(/[^a-zA-Z0-9.]/g, '')
+    .slice(0, 12);
+  return { id, storedName: `${id}${ext}` };
+}
+
 function hydrateFileRecord(f) {
   return {
     id: f.id,
@@ -191,7 +200,7 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
       fav: Boolean(pMeta.fav),
       private: Boolean(repoInfo?.private),
       members: [meId],
-      desc: studio?.purpose || repoInfo?.description || `GitHub repository ${slug}`,
+      desc: typeof pMeta.desc === 'string' ? pMeta.desc : studio?.purpose || repoInfo?.description || `GitHub repository ${slug}`,
       milestones: (milestones || []).filter(m => m.due_on).map(m => ({ id: `ms:${m.number}`, name: m.title, date: isoDateOnly(m.due_on), state: m.state })),
       last: minsSince(repoInfo?.pushed_at),
       github: {
@@ -527,12 +536,7 @@ async function handleApi(req, res, url) {
     const project = req.headers['x-project-id'] ? decodeURIComponent(String(req.headers['x-project-id'])) : null;
     const task = req.headers['x-task-id'] ? decodeURIComponent(String(req.headers['x-task-id'])) : null;
     const buf = await readRawBody(req);
-    const id = `f_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-    const ext = path
-      .extname(baseName)
-      .replace(/[^a-zA-Z0-9.]/g, '')
-      .slice(0, 12);
-    const storedName = `${id}${ext}`;
+    const { id, storedName } = makeStoredFile(baseName);
     fs.mkdirSync(FILES_DIR, { recursive: true, mode: 0o700 });
     const dest = path.join(FILES_DIR, storedName);
     fs.writeFileSync(dest, buf, { mode: 0o600 });
@@ -553,6 +557,36 @@ async function handleApi(req, res, url) {
     saveMeta(meta);
     invalidateCache();
     return sendJson(res, 201, { ok: true, file: hydrateFileRecord(record) });
+  }
+
+  const fileDupMatch = p.match(/^\/api\/files\/([^/]+)\/duplicate$/);
+  if (m === 'POST' && fileDupMatch) {
+    const fileId = decodeURIComponent(fileDupMatch[1]);
+    const meta = loadMeta();
+    const idx = meta.files.findIndex(f => f.id === fileId);
+    if (idx === -1) return sendJson(res, 404, { error: 'File not found' });
+    const rec = meta.files[idx];
+    const srcPath = path.join(FILES_DIR, path.basename(rec.storedName || ''));
+    if (!fs.existsSync(srcPath)) return sendJson(res, 404, { error: 'File missing on disk' });
+    const copyName = /\.[a-z0-9]+$/i.test(rec.name || '') ? rec.name.replace(/(\.[^.]+)$/, ' copy$1') : `${rec.name || 'file'} copy`;
+    const { id, storedName } = makeStoredFile(copyName);
+    fs.mkdirSync(FILES_DIR, { recursive: true, mode: 0o700 });
+    const destPath = path.join(FILES_DIR, storedName);
+    fs.copyFileSync(srcPath, destPath);
+    fs.chmodSync(destPath, 0o600);
+    const copyRec = {
+      ...rec,
+      id,
+      name: copyName,
+      storedName,
+      type: fileTypeFromName(copyName),
+      by: 'm1',
+      at: Date.now(),
+    };
+    meta.files.splice(idx + 1, 0, copyRec);
+    saveMeta(meta);
+    invalidateCache();
+    return sendJson(res, 201, { ok: true, file: hydrateFileRecord(copyRec) });
   }
 
   const fileMatch = p.match(/^\/api\/files\/([^/]+)$/);
@@ -580,6 +614,19 @@ async function handleApi(req, res, url) {
       });
       fs.createReadStream(filePath).pipe(res);
       return;
+    }
+    if (m === 'PATCH') {
+      const { name } = await readBody(req);
+      const cleanName = path
+        .basename(String(name || ''))
+        .replace(/[\r\n\0]/g, '_')
+        .trim();
+      if (!cleanName) return sendJson(res, 400, { error: 'File name is required' });
+      rec.name = cleanName;
+      rec.type = fileTypeFromName(cleanName);
+      saveMeta(meta);
+      invalidateCache();
+      return sendJson(res, 200, { ok: true, file: hydrateFileRecord(rec) });
     }
     if (m === 'DELETE') {
       meta.files.splice(idx, 1);
