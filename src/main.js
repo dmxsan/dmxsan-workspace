@@ -58,7 +58,7 @@ import './actions/sync.js';
 import { S, D } from './core/store.js';
 import { A } from './actions/actions.js';
 import { bootstrapSync } from './actions/sync.js';
-import { ROUTE_NAMES, render, go } from './shell/render.js';
+import { applyHash, render, go } from './shell/render.js';
 
 (function init() {
   document.documentElement.lang = 'en';
@@ -69,11 +69,8 @@ import { ROUTE_NAMES, render, go } from './shell/render.js';
     l.setAttribute('aria-live', 'polite');
     document.body.appendChild(l);
   }
-  const h = (location.hash || '').slice(1);
-  const authRoutes = ['login', 'signup', 'forgot', 'reset', 'verify', 'onboarding'];
-  if (authRoutes.includes(h)) S.ui.auth = h;
-  else if (h && ROUTE_NAMES[h]) S.ui.route = h;
-  else S.ui.route = S.prefs.home || 'home';
+  applyHash({ initial: true });
+  window.addEventListener('hashchange', () => applyHash());
   render();
   bootstrapSync();
 })();

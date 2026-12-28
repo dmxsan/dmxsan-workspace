@@ -55,12 +55,73 @@ export const ROUTE_ICONS = {
   archive: 'archive',
 };
 
+export const AUTH_ROUTES = ['login', 'signup', 'forgot', 'reset', 'verify', 'onboarding'];
+
+export function routeHash(route, params = {}) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v != null && v !== '') q.set(k, String(v));
+  }
+  const qs = q.toString();
+  return '#' + encodeURIComponent(route) + (qs ? `?${qs}` : '');
+}
+
+export function parseHash(rawHash = location.hash) {
+  const raw = String(rawHash || '').replace(/^#\/?/, '');
+  if (!raw) return null;
+  const qi = raw.indexOf('?');
+  const rawRoute = qi === -1 ? raw : raw.slice(0, qi);
+  let route = rawRoute;
+  try {
+    route = decodeURIComponent(rawRoute);
+  } catch {
+    /* keep raw segment if malformed */
+  }
+  if (!route) return null;
+  if (AUTH_ROUTES.includes(route)) return { auth: route };
+  const params = {};
+  if (qi !== -1) {
+    for (const [k, v] of new URLSearchParams(raw.slice(qi + 1))) params[k] = v;
+  }
+  if (route === 'project' && !params.tab) params.tab = S.prefs.defaultTab || 'board';
+  return { route, params };
+}
+
+function sameParams(a = {}, b = {}) {
+  const ka = Object.keys(a).filter(k => a[k] != null && a[k] !== '');
+  const kb = Object.keys(b).filter(k => b[k] != null && b[k] !== '');
+  return ka.length === kb.length && ka.every(k => String(a[k]) === String(b[k]));
+}
+
+export function applyHash({ initial = false } = {}) {
+  const parsed = parseHash(location.hash);
+  if (parsed?.auth) {
+    if (!initial && S.ui.auth === parsed.auth) return;
+    S.ui.auth = parsed.auth;
+    S.ui.errors = {};
+    if (!initial) render();
+    return;
+  }
+  const route = parsed ? parsed.route : S.prefs.home || 'home';
+  const params = parsed ? parsed.params : {};
+  if (initial) {
+    S.ui.auth = null;
+    S.ui.route = route;
+    S.ui.params = params;
+    return;
+  }
+  if (!S.ui.auth && S.ui.route === route && sameParams(S.ui.params, params)) return;
+  go(route, params, { back: true, fromHash: true });
+}
+
 export function go(route, params = {}, opt = {}) {
-  if (route === 'project' && !params.tab) params.tab = 'board';
+  const nextParams = { ...params };
+  if (route === 'project' && !nextParams.tab) nextParams.tab = S.prefs.defaultTab || 'board';
   if (!opt.back) S.ui.history.push({ route: S.ui.route, params: S.ui.params });
-  const same = S.ui.route === route && JSON.stringify(S.ui.params) === JSON.stringify(params);
+  const same = !S.ui.auth && S.ui.route === route && sameParams(S.ui.params, nextParams);
+  S.ui.auth = null;
   S.ui.route = route;
-  S.ui.params = params;
+  S.ui.params = nextParams;
   S.ui.mnav = false;
   S.ui.sel.clear();
   S.ui.pop = null;
@@ -70,6 +131,10 @@ export function go(route, params = {}, opt = {}) {
   // Pages render instantly; motion (not a fake wait) carries the transition.
   clearTimeout(go._t);
   S.ui.loading = false;
+  if (!opt.fromHash) {
+    const nextHash = routeHash(route, nextParams);
+    if (location.hash !== nextHash) location.hash = nextHash;
+  }
   if (!same) fxSet(opt.tab ? { tab: true, tabs: true } : { route: true, tabs: true });
   render();
   const c = $('.content');
@@ -138,6 +203,9 @@ export function render() {
   const authSig = S.ui.auth ? S.ui.auth + (S.ui.auth === 'onboarding' ? S.ui.onb : '') : '';
   if (authSig && authSig !== render._authSig) fx[S.ui.auth === 'onboarding' ? 'step' : 'auth'] = true;
   render._authSig = authSig;
+  if (S.ui.auth && AUTH_ROUTES.includes(S.ui.auth) && location.hash !== `#${S.ui.auth}`) {
+    location.hash = `#${S.ui.auth}`;
+  }
   const a = document.activeElement;
   const fid = a && a.id;
   let s0 = null,
