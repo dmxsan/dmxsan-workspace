@@ -1,0 +1,20 @@
+# Security fixes only. Routine version updates are off (limit 0).
+# Minor and patch fixes share one pull request. Major upgrades stay separate.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      security-fixes:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
