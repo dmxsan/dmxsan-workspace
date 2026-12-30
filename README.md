@@ -70,3 +70,18 @@ Every push and pull request runs lint, the format check, and a production build 
 ## License
 
 [MIT](LICENSE) © 2026 Gr8r Studio
+
+## Create a task in a local project
+
+Load a sample project and reject a blank task name. Create one named task and confirm that it stays in that project after reload. The test intercepts the Workspace API and cannot create a GitHub issue.
+
+Use Node.js 22.22.1 or later and npm 10.8.2 or later in a disposable checkout. Run from the repository root.
+
+```sh
+npm ci
+npx playwright install chromium --only-shell
+npm run build
+npx playwright test tests/workflow.spec.mjs
+```
+
+Playwright uses local files in a fresh Chromium context and blocks external requests. A failure identifies the action or assertion in the terminal. Inspect the page snapshot in `test-results/` when available. Count skipped tests separately.
