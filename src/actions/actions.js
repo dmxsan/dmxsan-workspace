@@ -1548,6 +1548,7 @@ A.delProject = el => {
     typeName: p.name,
     run: () => {
       const snap = snapshot();
+      const gh = p.github?.owner && p.github?.repo ? { owner: p.github.owner, repo: p.github.repo } : null;
       if (
         mutate(() => {
           const ids = tasksOf(p.id).map(t => t.id);
@@ -1561,7 +1562,15 @@ A.delProject = el => {
         })
       ) {
         if (S.ui.route === 'project' && S.ui.params.id === p.id) go('projects');
-        toast(`Deleted ${p.name}`, { action: 'Undo', onAction: () => restore(snap) });
+        if (gh) {
+          api.untrackRepo(gh.owner, gh.repo).catch(err => {
+            restore(snap);
+            toast(err.message || `Failed to delete ${p.name}`, { kind: 'err' });
+          });
+          toast(`Removed ${p.name}`);
+        } else {
+          toast(`Deleted ${p.name}`, { action: 'Undo', onAction: () => restore(snap) });
+        }
       }
     },
   });
