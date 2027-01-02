@@ -45,7 +45,7 @@ function readJsonSafe(filePath, fallback) {
 
 export function parseGitHubRemote(remoteUrl) {
   if (!remoteUrl) return null;
-  const m = String(remoteUrl).match(/github\.com[:/]([^/]+)\/([^/.]+?)(?:\.git)?$/i);
+  const m = String(remoteUrl).match(/github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/i);
   return m ? { owner: m[1], repo: m[2] } : null;
 }
 

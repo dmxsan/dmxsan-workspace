@@ -57,7 +57,11 @@ const FILES_DIR = path.join(ASSETS_DIR, 'files');
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 const ACTIVE_FILE_EXTS = new Set(['.html', '.htm', '.xhtml', '.svg', '.svgz', '.xml', '.js', '.mjs', '.cjs']);
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const ALLOWED_LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', ...BIND_HOSTS]);
+const EXTRA_ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '')
+  .split(',')
+  .map(s => s.trim().toLowerCase())
+  .filter(Boolean);
+const ALLOWED_LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', ...BIND_HOSTS.map(h => h.toLowerCase()), ...EXTRA_ALLOWED_HOSTS]);
 const HAS_WILDCARD_BIND = BIND_HOSTS.some(h => h === '0.0.0.0' || h === '::');
 
 function fileTypeFromName(name) {
