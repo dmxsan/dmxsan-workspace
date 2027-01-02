@@ -7,6 +7,8 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 0
+    labels:
+      - issue-waived
     commit-message:
       prefix: chore
       include: scope
