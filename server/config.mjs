@@ -45,7 +45,7 @@ function readJsonSafe(filePath, fallback) {
 
 export function parseGitHubRemote(remoteUrl) {
   if (!remoteUrl) return null;
-  const m = String(remoteUrl).match(/github\.com[:/]([^/]+)\/([^/.]+?)(?:\.git)?$/i);
+  const m = String(remoteUrl).match(/github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/i);
   return m ? { owner: m[1], repo: m[2] } : null;
 }
 
@@ -144,9 +144,10 @@ export function loadMeta() {
       projects: m.projects || {},
       archivedTasks: m.archivedTasks || {},
       files: Array.isArray(m.files) ? m.files : [],
+      projOrder: Array.isArray(m.projOrder) ? m.projOrder : [],
     };
   }
-  return { tasks: {}, projects: {}, archivedTasks: {}, files: [] };
+  return { tasks: {}, projects: {}, archivedTasks: {}, files: [], projOrder: [] };
 }
 
 export function saveMeta(meta) {

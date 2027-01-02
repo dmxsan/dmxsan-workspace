@@ -9,10 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ASSETS_DIR, findLocalAsset, loadConfig, loadMeta, loadStudioEnrichment, loadT3ThreadsByRoot, saveConfig, saveMeta } from './config.mjs';
 import {
+  descriptionToMarkdown,
   ensureStandardLabels,
-  escHtml,
   ghFetch,
-  htmlToMarkdown,
   listAccessibleRepos,
   markdownToHtml,
   mutateChecklistInMarkdown,
@@ -57,7 +56,11 @@ const FILES_DIR = path.join(ASSETS_DIR, 'files');
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 const ACTIVE_FILE_EXTS = new Set(['.html', '.htm', '.xhtml', '.svg', '.svgz', '.xml', '.js', '.mjs', '.cjs']);
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const ALLOWED_LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', ...BIND_HOSTS]);
+const EXTRA_ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS || '')
+  .split(',')
+  .map(s => s.trim().toLowerCase())
+  .filter(Boolean);
+const ALLOWED_LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', ...BIND_HOSTS.map(h => h.toLowerCase()), ...EXTRA_ALLOWED_HOSTS]);
 const HAS_WILDCARD_BIND = BIND_HOSTS.some(h => h === '0.0.0.0' || h === '::');
 
 function fileTypeFromName(name) {
@@ -241,10 +244,6 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
         const ref = `#${issue.number}`;
         return (pr.title || '').includes(ref) || (pr.body || '').includes(ref);
       });
-      const prLinksHtml = relatedPrs
-        .map(pr => `<p>Linked PR: <a href="${escHtml(pr.html_url)}" target="_blank" rel="noopener noreferrer">#${pr.number} ${escHtml(pr.title)}</a></p>`)
-        .join('');
-      const ghLinkHtml = `<p><a href="${escHtml(issue.html_url)}" target="_blank" rel="noopener noreferrer">GitHub ${escHtml(slug)}#${issue.number}</a></p>`;
 
       tasks.push({
         id: tid,
@@ -260,7 +259,7 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
         subtasks,
         attachments: filesByTask.get(tid) || [],
         deps: [],
-        desc: `${markdownToHtml(prose)}${prLinksHtml}${ghLinkHtml}`,
+        desc: markdownToHtml(prose),
         rawBody: issue.body || '',
         estimate: tMeta.estimate ?? null,
         created: Date.parse(issue.created_at) || Date.now(),
@@ -335,7 +334,7 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
             { id: 'eng', name: 'Engineering', icon: 'code', c: '#3B82C4', desc: 'Apps, APIs, and infrastructure.' },
           ],
     projects,
-    projOrder: projects.map(p => p.id),
+    projOrder: [...new Set([...meta.projOrder, ...projects.map(p => p.id)])],
     tasks,
     comments: [],
     activity: activity.slice(0, 80),
@@ -787,7 +786,7 @@ async function handleApi(req, res, url) {
     const prLbl = priorityLabelFor(priority);
     if (prLbl) issueLabels.push(prLbl);
 
-    let mdBody = htmlToMarkdown(desc || '');
+    let mdBody = descriptionToMarkdown(desc || '');
     if (Array.isArray(subtasks) && subtasks.length) {
       const checklist = subtasks.map(s => `- [${s.done ? 'x' : ' '}] ${s.title}`).join('\n');
       mdBody = mdBody ? `${mdBody}\n\n${checklist}` : checklist;
@@ -840,10 +839,7 @@ async function handleApi(req, res, url) {
     if (body.checklistOp) {
       patch.body = mutateChecklistInMarkdown(current.body || '', body.checklistOp);
     } else if (typeof body.descHtml === 'string') {
-      const { subtasks } = splitChecklistFromMarkdown(current.body || '');
-      const mdProse = htmlToMarkdown(body.descHtml);
-      const checklist = subtasks.map(s => `- [${s.done ? 'x' : ' '}] ${s.title}`).join('\n');
-      patch.body = checklist ? (mdProse ? `${mdProse}\n\n${checklist}` : checklist) : mdProse;
+      patch.body = descriptionToMarkdown(body.descHtml, current.body || '');
     }
 
     if (Object.keys(patch).length) {
@@ -869,6 +865,17 @@ async function handleApi(req, res, url) {
       meta.tasks[tid] = prev;
       saveMeta(meta);
     }
+    invalidateCache();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (m === 'PATCH' && p === '/api/meta/order') {
+    const { projOrder } = await readBody(req);
+    if (!Array.isArray(projOrder) || projOrder.some(id => typeof id !== 'string'))
+      return sendJson(res, 400, { error: 'projOrder must be a list of project ids' });
+    const meta = loadMeta();
+    meta.projOrder = projOrder;
+    saveMeta(meta);
     invalidateCache();
     return sendJson(res, 200, { ok: true });
   }

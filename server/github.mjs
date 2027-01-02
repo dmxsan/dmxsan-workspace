@@ -68,13 +68,16 @@ export function escHtml(s) {
     .replace(/'/g, '&#39;');
 }
 
-/* Parse `- [ ]` and `- [x]` task list lines from Markdown body into subtasks + clean prose */
+/* One or more `- [ ]` lines in a row, blank lines between them included */
+const CHECKLIST = /^[^\S\n]*[-*][^\S\n]+\[[ xX]\][^\S\n]+.+(?:\n\s*[-*][^\S\n]+\[[ xX]\][^\S\n]+.+)*$/gm;
+
+/* Parse `- [ ]` and `- [x]` task list lines from Markdown body into subtasks + clean prose.
+   A `\0n\0` line in the prose marks where the nth checklist was, so that an edit can put it back. */
 export function splitChecklistFromMarkdown(md = '') {
-  const lines = String(md || '').split(/\r?\n/);
+  const text = String(md || '').replace(/\r\n/g, '\n');
   const subtasks = [];
-  const proseLines = [];
   let idx = 0;
-  for (const line of lines) {
+  for (const line of text.split('\n')) {
     const m = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.+)$/);
     if (m) {
       subtasks.push({
@@ -84,11 +87,10 @@ export function splitChecklistFromMarkdown(md = '') {
         title: m[2].trim(),
       });
       idx++;
-    } else {
-      proseLines.push(line);
     }
   }
-  return { subtasks, prose: proseLines.join('\n').trim() };
+  let n = 0;
+  return { subtasks, prose: text.replace(CHECKLIST, () => `\0${n++}\0`).trim() };
 }
 
 export function mutateChecklistInMarkdown(md = '', op) {
@@ -127,6 +129,8 @@ export function markdownToHtml(md = '') {
   const trimmed = String(md || '').trim();
   if (!trimmed) return '';
   const blocks = trimmed.split(/\n{2,}/);
+  const isMark = l => /^\0\d+\0$/.test(l);
+  const mark = l => `<!--checklist:${l.slice(1, -1)}-->`;
   const inline = text => {
     let s = escHtml(text);
     s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -137,32 +141,47 @@ export function markdownToHtml(md = '') {
   };
   return blocks
     .map(b => {
+      if (isMark(b)) return mark(b);
       const lines = b.split('\n');
-      if (lines.every(l => /^\s*[-*]\s+/.test(l))) {
-        return `<ul>${lines.map(l => `<li>${inline(l.replace(/^\s*[-*]\s+/, ''))}</li>`).join('')}</ul>`;
+      if (lines.every(l => isMark(l) || /^\s*[-*]\s+/.test(l))) {
+        const item = l => {
+          const [bullet] = l.match(/^\s*[-*]\s+/);
+          return `<li${bullet === '- ' ? '' : ` data-md="${bullet}"`}>${inline(l.slice(bullet.length))}</li>`;
+        };
+        return `<ul>${lines.map(l => (isMark(l) ? mark(l) : item(l))).join('')}</ul>`;
       }
-      return `<p>${lines.map(inline).join('<br>')}</p>`;
+      return `<p>${lines.map((l, i) => (isMark(l) ? mark(l) : inline(l) + (i < lines.length - 1 ? '<br>' : ''))).join('')}</p>`;
     })
     .join('');
 }
 
 export function htmlToMarkdown(html = '') {
   if (!html) return '';
+  const decode = text => text.replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (_, e) => ({ nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[e]);
   let s = String(html);
-  s = s.replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)');
+  s = s.replace(/<!--checklist:(\d+)-->/g, '\0$1\0\n');
+  s = s.replace(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, text) => (decode(text) === decode(href) ? text : `[${text}](${href})`));
   s = s.replace(/<(strong|b)>([\s\S]*?)<\/\1>/gi, '**$2**');
   s = s.replace(/<code>([\s\S]*?)<\/code>/gi, '`$1`');
-  s = s.replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, '- $1\n');
+  s = s.replace(/<li(?:[^>]*\bdata-md="([^"]*)")?[^>]*>([\s\S]*?)<\/li>/gi, (_, bullet = '- ', text) => `${bullet}${text}\n`);
   s = s.replace(/<br\s*\/?>/gi, '\n');
-  s = s.replace(/<\/(p|div|h[1-6]|ul|ol)>/gi, '\n\n');
+  s = s.replace(/<\/?(p|div|h[1-6]|ul|ol)\b[^>]*>/gi, '\n\n');
   s = s.replace(/<[^>]+>/g, '');
-  s = s
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"');
-  return s.replace(/\n{3,}/g, '\n\n').trim();
+  s = s.replace(/([^\n])(\0\d+\0)/g, '$1\n$2');
+  return decode(s)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/* Convert an edited description to Markdown. Checklists are copied from the current issue body, and any without a place left go to the end. */
+export function descriptionToMarkdown(html, currentBody = '') {
+  const checklists = currentBody.replace(/\r\n/g, '\n').match(CHECKLIST) || [];
+  const prose = htmlToMarkdown(html).replace(/\0(\d+)\0/g, (_, n) => {
+    const checklist = checklists[n] || '';
+    checklists[n] = '';
+    return checklist;
+  });
+  return [prose, ...checklists].filter(Boolean).join('\n\n').trim();
 }
 
 export function statusFromIssue(issue) {
@@ -244,7 +263,7 @@ export async function fetchRepoSnapshot(repoCfg) {
 }
 
 export async function listAccessibleRepos() {
-  const repos = await ghFetch('/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator');
+  const repos = await ghFetch('/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member');
   return repos.map(r => ({
     owner: r.owner?.login,
     repo: r.name,
