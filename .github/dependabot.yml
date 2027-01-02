@@ -3,7 +3,7 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: "/"
+    directory: '/'
     schedule:
       interval: monthly
     open-pull-requests-limit: 0
@@ -14,7 +14,7 @@ updates:
       security-fixes:
         applies-to: security-updates
         patterns:
-          - "*"
+          - '*'
         update-types:
           - minor
           - patch
