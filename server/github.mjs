@@ -244,7 +244,7 @@ export async function fetchRepoSnapshot(repoCfg) {
 }
 
 export async function listAccessibleRepos() {
-  const repos = await ghFetch('/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator');
+  const repos = await ghFetch('/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member');
   return repos.map(r => ({
     owner: r.owner?.login,
     repo: r.name,
