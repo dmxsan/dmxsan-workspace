@@ -9,10 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ASSETS_DIR, findLocalAsset, loadConfig, loadMeta, loadStudioEnrichment, loadT3ThreadsByRoot, saveConfig, saveMeta } from './config.mjs';
 import {
+  descriptionToMarkdown,
   ensureStandardLabels,
-  escHtml,
   ghFetch,
-  htmlToMarkdown,
   listAccessibleRepos,
   markdownToHtml,
   mutateChecklistInMarkdown,
@@ -245,10 +244,6 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
         const ref = `#${issue.number}`;
         return (pr.title || '').includes(ref) || (pr.body || '').includes(ref);
       });
-      const prLinksHtml = relatedPrs
-        .map(pr => `<p>Linked PR: <a href="${escHtml(pr.html_url)}" target="_blank" rel="noopener noreferrer">#${pr.number} ${escHtml(pr.title)}</a></p>`)
-        .join('');
-      const ghLinkHtml = `<p><a href="${escHtml(issue.html_url)}" target="_blank" rel="noopener noreferrer">GitHub ${escHtml(slug)}#${issue.number}</a></p>`;
 
       tasks.push({
         id: tid,
@@ -264,7 +259,7 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
         subtasks,
         attachments: filesByTask.get(tid) || [],
         deps: [],
-        desc: `${markdownToHtml(prose)}${prLinksHtml}${ghLinkHtml}`,
+        desc: markdownToHtml(prose),
         rawBody: issue.body || '',
         estimate: tMeta.estimate ?? null,
         created: Date.parse(issue.created_at) || Date.now(),
@@ -791,7 +786,7 @@ async function handleApi(req, res, url) {
     const prLbl = priorityLabelFor(priority);
     if (prLbl) issueLabels.push(prLbl);
 
-    let mdBody = htmlToMarkdown(desc || '');
+    let mdBody = descriptionToMarkdown(desc || '');
     if (Array.isArray(subtasks) && subtasks.length) {
       const checklist = subtasks.map(s => `- [${s.done ? 'x' : ' '}] ${s.title}`).join('\n');
       mdBody = mdBody ? `${mdBody}\n\n${checklist}` : checklist;
@@ -844,10 +839,7 @@ async function handleApi(req, res, url) {
     if (body.checklistOp) {
       patch.body = mutateChecklistInMarkdown(current.body || '', body.checklistOp);
     } else if (typeof body.descHtml === 'string') {
-      const { subtasks } = splitChecklistFromMarkdown(current.body || '');
-      const mdProse = htmlToMarkdown(body.descHtml);
-      const checklist = subtasks.map(s => `- [${s.done ? 'x' : ' '}] ${s.title}`).join('\n');
-      patch.body = checklist ? (mdProse ? `${mdProse}\n\n${checklist}` : checklist) : mdProse;
+      patch.body = descriptionToMarkdown(body.descHtml, current.body || '');
     }
 
     if (Object.keys(patch).length) {

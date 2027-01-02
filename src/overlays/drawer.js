@@ -27,15 +27,15 @@ export function renderLayer() {
 }
 
 /* ---------------- TASK DRAWER ---------------- */
-function workLinks(description) {
-  if (!description?.includes('<a ')) return [];
+function workLinks(t) {
   const template = document.createElement('template');
-  template.innerHTML = description;
+  template.innerHTML = t.desc || '';
   const links = new Map();
   for (const anchor of template.content.querySelectorAll('a[href]')) {
     const href = anchor.getAttribute('href').trim();
     if (/^https?:\/\//i.test(href)) links.set(href, anchor.textContent.trim() || href);
   }
+  if (t.github) links.set(t.github.url, `GitHub ${t.github.owner}/${t.github.repo}#${t.github.number}`);
   return [...links].map(([href, text]) => `<li><a class="link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a></li>`);
 }
 
@@ -57,7 +57,7 @@ export function drawerHtml(t) {
           .slice(0, 5)
       : [];
   const sub = u.subOpen && u.subOpen.tid === t.id ? t.subtasks.find(s => s.id === u.subOpen.sid) : null;
-  const links = sub ? [] : workLinks(t.desc);
+  const links = sub ? [] : workLinks(t);
   return `<aside class="drawer ${u.drawerFull ? 'full' : ''} ${u.fx.drawer ? 'enter' : ''} ${u.fx.tabs ? 'fx-tabs' : ''}" role="dialog" aria-modal="${u.drawerFull}" aria-labelledby="d-h" tabindex="-1">
     <h2 class="sr" id="d-h">${sub ? 'Subtask: ' + esc(sub.title) : 'Task: ' + esc(t.title)}</h2>
     <div class="drawer-h">

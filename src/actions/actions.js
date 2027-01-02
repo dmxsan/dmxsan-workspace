@@ -547,10 +547,7 @@ A.editTask = el => {
   if (!t) return;
   S.ui.form = {
     title: t.title,
-    desc: (t.desc || '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim(),
+    desc: t.desc || '',
     project: t.project,
     status: t.status,
     assignee: t.assignee,
@@ -598,6 +595,9 @@ IN.form = el => {
     S.ui.errors.title = null;
     render();
   }
+};
+IN.formDesc = el => {
+  Object.assign(S.ui.form, { desc: el.innerHTML, descTouched: true });
 };
 IN.formMore = el => {
   S.ui.form.more = el.checked;
@@ -650,24 +650,14 @@ A.submitTask = () => {
   };
   if (m.edit) {
     const t = task(m.edit);
-    let descChanged = false;
     if (
       !mutate(() => {
         applyPatch(t, base);
-        if (
-          f.desc !==
-          (t.desc || '')
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim()
-        ) {
-          t.desc = f.desc ? `<p>${esc(f.desc)}</p>` : '';
-          descChanged = true;
-        }
+        if (f.descTouched) t.desc = f.desc;
       })
     )
       return;
-    if (descChanged) SYNC.desc?.(t);
+    if (f.descTouched) SYNC.desc?.(t);
     if (pendingRawFiles.length) handleFiles(pendingRawFiles, { project: t.project, task: t.id });
     S.ui.modals.pop();
     render();
@@ -775,9 +765,12 @@ BLUR.commitDrawerTitle = el => {
   const v = el.value.trim();
   if (t && v && v !== t.title) updateTask(t.id, { title: v });
 };
+let editedDesc = null;
 BLUR.commitDrawerDesc = el => {
   const t = task(el.dataset.rte);
-  if (t) SYNC.desc?.(t);
+  if (!t || editedDesc !== t) return;
+  editedDesc = null;
+  SYNC.desc?.(t);
 };
 KEY.blur = el => el.blur();
 
@@ -1002,6 +995,7 @@ document.addEventListener('input', e => {
   if (t) {
     t.desc = ed.innerHTML;
     t.updated = Date.now();
+    editedDesc = t;
     save();
   }
 });
