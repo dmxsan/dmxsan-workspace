@@ -144,9 +144,10 @@ export function loadMeta() {
       projects: m.projects || {},
       archivedTasks: m.archivedTasks || {},
       files: Array.isArray(m.files) ? m.files : [],
+      projOrder: Array.isArray(m.projOrder) ? m.projOrder : [],
     };
   }
-  return { tasks: {}, projects: {}, archivedTasks: {}, files: [] };
+  return { tasks: {}, projects: {}, archivedTasks: {}, files: [], projOrder: [] };
 }
 
 export function saveMeta(meta) {

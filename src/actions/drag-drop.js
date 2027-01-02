@@ -5,7 +5,7 @@ import { D, S, proj, save, task } from '../core/store.js';
 import { mutate, toast } from '../ui/toast.js';
 import { fxSet, render } from '../shell/render.js';
 import { viewOf } from '../shell/view-engine.js';
-import { applyPatch, handleFiles, updateTask } from './actions.js';
+import { SYNC, applyPatch, handleFiles, updateTask } from './actions.js';
 
 export let DRAG = null;
 export function clearDropMarks() {
@@ -105,9 +105,12 @@ document.addEventListener('dragover', e => {
     const it = e.target.closest('[data-proj-drop]');
     if (!it) return;
     e.preventDefault();
-    $$('.drop-before').forEach(x => x.classList.remove('drop-before'));
-    it.querySelector('.sitem')?.classList.add('drop-before');
-    DRAG.before = it.dataset.projDrop;
+    const r = it.getBoundingClientRect();
+    const after = e.clientY > r.top + r.height / 2;
+    $$('.drop-before,.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+    it.querySelector('.sitem')?.classList.add(after ? 'drop-after' : 'drop-before');
+    DRAG.target = it.dataset.projDrop;
+    DRAG.after = after;
   }
 });
 document.addEventListener('dragleave', e => {
@@ -188,11 +191,12 @@ document.addEventListener('drop', e => {
     fxSet({ moved: t.id });
     updateTask(t.id, { due: d.day, ...(len != null ? { start: iso(addD(parse(d.day), -len)) } : {}) });
     toast(`Rescheduled “${t.title}” to ${fmtDate(d.day)}`, { ms: 2200 });
-  } else if (d.type === 'proj' && d.before && d.before !== d.id) {
+  } else if (d.type === 'proj' && d.target && d.target !== d.id) {
     const o = D().projOrder.filter(x => x !== d.id);
-    o.splice(o.indexOf(d.before), 0, d.id);
+    o.splice(o.indexOf(d.target) + (d.after ? 1 : 0), 0, d.id);
     D().projOrder = o;
     save();
+    SYNC.projectOrder?.();
     render();
   }
 });
