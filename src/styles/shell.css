@@ -221,6 +221,16 @@ svg.logo {
   border-radius: 2px;
   background: var(--accent);
 }
+.sitem.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
 .sitem.dragging {
   opacity: 0.4;
 }

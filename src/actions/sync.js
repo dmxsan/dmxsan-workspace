@@ -22,7 +22,9 @@ export function applyWorkspacePayload(payload) {
   const localTaskIds = new Set(localTasks.map(t => t.id));
   const serverFileIds = new Set((payload.files || []).map(f => f.id));
   const localFiles = (prev.files || []).filter(f => !serverFileIds.has(f.id) && (!f.project || localProjIds.has(f.project)));
-  const localProjOrder = (prev.projOrder || []).filter(id => localProjIds.has(id));
+  const serverOrder = payload.projOrder || [];
+  const newLocal = (prev.projOrder || []).filter(id => localProjIds.has(id) && !serverOrder.includes(id));
+  const knownIds = new Set([...localProjIds, ...(payload.projects || []).map(p => p.id)]);
 
   // Keep any loaded GitHub comments for the currently open drawer task and local-only tasks.
   const openTid = S.ui.drawer;
@@ -32,7 +34,7 @@ export function applyWorkspacePayload(payload) {
     ...prev,
     ...payload,
     projects: [...localProjects, ...(payload.projects || [])],
-    projOrder: [...localProjOrder, ...(payload.projOrder || []).filter(id => !localProjIds.has(id))],
+    projOrder: [...newLocal, ...serverOrder.filter(id => knownIds.has(id))],
     tasks: [...(payload.tasks || []), ...localTasks],
     files: [...(payload.files || []), ...localFiles],
     notifs: prevNotifs,
@@ -214,6 +216,15 @@ export async function syncProjectMeta(p, patch) {
   }
 }
 
+export async function syncProjectOrder() {
+  if (!S.ui.sync.enabled) return;
+  try {
+    await api.patchProjectOrder(D().projOrder);
+  } catch (err) {
+    toast(`Project order sync failed: ${err.message}`, { kind: 'err' });
+  }
+}
+
 A.syncWorkspace = () => bootstrapSync(true);
 
 A.copyT3Prompt = el => {
@@ -319,5 +330,6 @@ SYNC.desc = syncDescription;
 SYNC.comment = syncComment;
 SYNC.openTask = loadTaskComments;
 SYNC.projectMeta = syncProjectMeta;
+SYNC.projectOrder = syncProjectOrder;
 SYNC.refreshWorkspace = () => bootstrapSync(true);
 SYNC.loadGitHubRepos = () => A.loadGitHubRepos();

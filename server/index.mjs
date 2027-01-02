@@ -339,7 +339,7 @@ function mapSnapshotToWorkspace(cfg, snapshots, meta, studioByRepo, t3ByRoot, us
             { id: 'eng', name: 'Engineering', icon: 'code', c: '#3B82C4', desc: 'Apps, APIs, and infrastructure.' },
           ],
     projects,
-    projOrder: projects.map(p => p.id),
+    projOrder: [...new Set([...meta.projOrder, ...projects.map(p => p.id)])],
     tasks,
     comments: [],
     activity: activity.slice(0, 80),
@@ -873,6 +873,17 @@ async function handleApi(req, res, url) {
       meta.tasks[tid] = prev;
       saveMeta(meta);
     }
+    invalidateCache();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (m === 'PATCH' && p === '/api/meta/order') {
+    const { projOrder } = await readBody(req);
+    if (!Array.isArray(projOrder) || projOrder.some(id => typeof id !== 'string'))
+      return sendJson(res, 400, { error: 'projOrder must be a list of project ids' });
+    const meta = loadMeta();
+    meta.projOrder = projOrder;
+    saveMeta(meta);
     invalidateCache();
     return sendJson(res, 200, { ok: true });
   }

@@ -429,6 +429,7 @@ A._projMove = (el, d) => {
   [o[a], o[b]] = [o[b], o[a]];
   S.ui.pop = null;
   save();
+  SYNC.projectOrder?.();
   render();
   toast(`Moved ${proj(el.dataset.id).name} ${d < 0 ? 'up' : 'down'}`, { ms: 1600 });
 };

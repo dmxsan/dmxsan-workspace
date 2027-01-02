@@ -38,3 +38,21 @@ test('reject an empty title and save one task in the selected project', async ({
   await page.reload();
   await expect(page.getByText(title, { exact: true })).toHaveCount(1);
 });
+
+test('keep the sidebar project order after a reload', async ({ page }) => {
+  const projects = ['north', 'south', 'west'].map(id => ({ id, status: 'active', icon: 'folder', key: id, name: id, members: ['m1'], c: '#123456' }));
+  let projOrder = projects.map(project => project.id);
+  await page.route('**/api/workspace*', route => route.fulfill({ json: { projects, projOrder, tasks: [] } }));
+  await page.route('**/api/meta/order', route => {
+    ({ projOrder } = route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  const sidebar = page.locator('#side-projects [data-drag-proj] > .trunc');
+  await page.goto('https://app.test/');
+  await expect(sidebar).toHaveText(['north', 'south', 'west']);
+  await sidebar.nth(0).dragTo(sidebar.nth(2), { targetPosition: { x: 5, y: 15 } });
+  await expect(sidebar).toHaveText(['south', 'west', 'north']);
+  await expect.poll(() => projOrder).toEqual(['south', 'west', 'north']);
+  await page.reload();
+  await expect(sidebar).toHaveText(['south', 'west', 'north']);
+});

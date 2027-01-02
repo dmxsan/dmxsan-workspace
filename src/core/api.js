@@ -24,6 +24,7 @@ export const api = {
   postComment: (owner, repo, number, body) =>
     apiJson(`/api/issues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${number}/comments`, { method: 'POST', body: { body } }),
   patchProjectMeta: (owner, repo, payload) => apiJson(`/api/meta/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { method: 'PATCH', body: payload }),
+  patchProjectOrder: projOrder => apiJson('/api/meta/order', { method: 'PATCH', body: { projOrder } }),
   patchConfig: payload => apiJson('/api/config', { method: 'PATCH', body: payload }),
   uploadFile: async (file, { project, task } = {}) => {
     const res = await fetch('/api/files', {
